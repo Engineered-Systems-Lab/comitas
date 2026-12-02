@@ -3,9 +3,10 @@
 Pure helpers for the checkpoint tool (Python 3.13+, standard library only). A preview record names one candidate:
 parent, tree, manifest, message bytes and the derived check list. A go recorded against that record approves the
 candidate only if the sealed result reproduces every one of those facts, every check passes, no manifest path is
-above the committed reach in the artifact classification table, and the committed reach is not off. Anything else
-returns to the sealed review. Like the sealed approval, the go is the agent's asserted reference to a lead developer reply:
-the local receipt authenticates integrity and exact binding, never who typed it.
+above the committed reach in the artifact classification table, and the committed reach is not off. A failed check
+stops the prepare before anything is sealed; anything else returns to the sealed review. Like the sealed approval,
+the go is the agent's asserted reference to a lead developer reply: the local receipt authenticates integrity and exact
+binding, never who typed it.
 """
 import base64
 import hashlib

@@ -310,7 +310,7 @@ def render_preview(facts):
             '', '### Go', '']
     if body.get('eligible'):
         out.append(f'Reply {words} to approve this exact candidate (tree {code(str(body["tree"])[:7])}) if every check '
-                   'passes; any difference or failure returns to the sealed review and its Approve.')
+                   'passes; any difference returns to the sealed review and its Approve, and a failed check stops the prepare.')
     else:
         out.append(f'Reply {words} to stage and seal. This manifest is not eligible, so the go only stages and seals; '
                    'the sealed review and its Approve decide.')

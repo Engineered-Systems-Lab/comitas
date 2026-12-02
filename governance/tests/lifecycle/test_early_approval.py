@@ -647,7 +647,8 @@ class EarlyApprovalTest(unittest.TestCase):
         self.assertTrue(envelope['body']['eligible'])
         self.assertIn('Eligible: every path is within the early approval reach `low`', text)
         self.assertIn('to approve this exact candidate (tree `%s`) if every check passes' % envelope['body']['tree'][:7], text)
-        self.assertIn('returns to the sealed review', text)
+        self.assertIn('any difference returns to the sealed review and its Approve, and a failed check stops the prepare.', text)
+        self.assertNotIn('difference or failure', text)
         self.assertNotIn('the go only stages and seals', text)
 
     def test_an_ineligible_preview_names_the_reason_and_says_the_go_only_stages_and_seals(self):
