@@ -1,13 +1,14 @@
 """Manifest selection and unchanged approval boundaries, without runtime execution."""
+import argparse
 import copy
 from fnmatch import fnmatchcase
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tempfile
 import unittest
 from unittest.mock import patch
 import checkpoint as c
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 from governance.tests.fake_git import FakeGit, bare_tool
 import repo_paths as rp
 
@@ -39,6 +40,50 @@ def extension_checks():
     for manifest in sorted((REPO / 'governance' / 'extensions').glob('*/extension.json')):
         names.update(json.loads(manifest.read_text(encoding='utf-8'))['policy_commands'])
     return names
+
+
+def runner_options(argv):
+    """The test runner's options of a policy command, parsed with the options and defaults of governance/tests/run_tests.py,
+    so that long forms (`--start`, `--pattern`), joined forms (`-kName`) and a missing `-s` (the start `.`) read as the
+    runner reads them."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('-s', '--start', action='append', default=None)
+    parser.add_argument('-p', '--pattern', default='test*.py')
+    parser.add_argument('-k', action='append', default=[])
+    parser.add_argument('-v', action='store_true')
+    parser.add_argument('--shuffle', default=None)
+    options = parser.parse_args(argv)
+    options.start = options.start or ['.']
+    return options
+
+
+def filtered_skips(path, checks):
+    """The tests of the test file `path` that a check running part of the file skips by its `-k` filter: {check id: [test id]}.
+
+    A check reaches the file when one of its `-s` folders holds it and its `-p` pattern matches its name, as the runner
+    discovers; a check without a filter runs all of it, and a filter that selects none of its tests, such as one that
+    names other modules, does not run it. Only a filter that runs some of the file's tests and not all is reported."""
+    ids = None
+    found = {}
+    for check in checks:
+        argv = check['argv']
+        if 'governance/tools/run_tests.py' not in argv:
+            continue
+        options = runner_options(argv[argv.index('governance/tools/run_tests.py') + 1:])
+        if not options.k or not fnmatchcase(PurePosixPath(path).name, options.pattern) or \
+                not any(PurePosixPath(path).is_relative_to(start) for start in options.start):
+            continue
+        if ids is None:
+            suite = unittest.defaultTestLoader.loadTestsFromName('.'.join(PurePosixPath(path).with_suffix('').parts))
+            ids, pending = [], [suite]
+            while pending:
+                for test in pending.pop():
+                    (pending.append(test) if isinstance(test, unittest.TestSuite) else ids.append(test.id()))
+        filters = [k if '*' in k else '*' + k + '*' for k in options.k]  # as the runner and unittest -k wrap them
+        skipped = sorted(i for i in ids if not any(fnmatchcase(i, k) for k in filters))
+        if skipped and len(skipped) < len(ids):
+            found[check['id']] = skipped
+    return found
 
 
 class ScopeTest(unittest.TestCase):
@@ -80,6 +125,50 @@ class ScopeTest(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 self.assertTrue(any(fnmatchcase(module, match) for module in modules),
                                 'Metadata filter matches no lifecycle test module: ' + pattern)
+
+    def test_a_filtered_check_runs_every_test_of_a_test_file_it_selects(self):
+        # A change confined to a test file must run the tests it edits: a check that the file's own row selects and
+        # that runs part of the file with a -k filter must not leave a test of it out, as -k CheckpointTest once left
+        # out the runtime overlay and scratch classes of test_checkpoint.py.
+        tracked = sorted(p.relative_to(REPO).as_posix() for p in (REPO / 'governance').rglob('test_*.py'))
+        filtered = 0
+        for path in tracked:
+            if self.tool.table(self.policy, self.profiles).resolve(path) is None:
+                continue
+            checks = self.select([path])[1]['checks']
+            filtered += any('-k' in check['argv'] for check in checks)
+            with self.subTest(path=path):
+                self.assertEqual(filtered_skips(path, checks), {})
+        self.assertGreater(filtered, 0, 'no test file selects a filtered check, so nothing was compared')
+        # The comparison sees a filter that leaves a class out.
+        narrow = dict(self.policy['commands'])
+        argv = list(narrow['checkpoint-invariants'])
+        argv[argv.index('CheckpointTest')] = 'RequiredContinuityCheckpointTest'
+        skipped = filtered_skips('governance/tests/lifecycle/test_checkpoint.py',
+                                 [{'id': 'checkpoint-invariants', 'argv': argv}])
+        self.assertTrue(skipped['checkpoint-invariants'])
+        self.assertTrue(all('.CheckpointTest.' in test for test in skipped['checkpoint-invariants']))
+        runner = ['{python}', '-B', 'governance/tools/run_tests.py']
+        for forms in (['--start', 'governance/tests', '--pattern', 'test_checkpoint.py', '-kRequiredContinuityCheckpointTest'],
+                      ['-p', 'test_checkpoint.py', '-k', 'RequiredContinuityCheckpointTest']):  # no -s: the start is `.`
+            with self.subTest(forms=forms):
+                self.assertIn('check', filtered_skips('governance/tests/lifecycle/test_checkpoint.py',
+                                                      [{'id': 'check', 'argv': runner + forms}]))
+
+    def test_an_edit_to_the_shared_checkpoint_fixtures_runs_every_module_that_uses_them(self):
+        helper = 'governance/tests/lifecycle/checkpoint_fixtures.py'
+        checks = self.select([helper])[1]['checks']
+        users = sorted(p.relative_to(REPO).as_posix() for folder in ('governance/tests', 'governance/config')
+                       for p in (REPO / folder).rglob('test_*.py')
+                       if 'checkpoint_fixtures' in p.read_text(encoding='utf-8'))
+        self.assertGreater(len(users), 5)
+        for path in users:
+            with self.subTest(path=path):
+                runs = [check['id'] for check in checks if 'governance/tools/run_tests.py' in check['argv']
+                        for options in [runner_options(check['argv'][check['argv'].index('governance/tools/run_tests.py') + 1:])]
+                        if not options.k and fnmatchcase(PurePosixPath(path).name, options.pattern)
+                        and any(PurePosixPath(path).is_relative_to(start) for start in options.start)]
+                self.assertTrue(runs, path + ' uses the shared fixtures, but no check of their row runs it')
 
     def test_record_only_including_index_and_progress(self):
         paths = ['devlog/new.md', rp.PROGRESS]
@@ -471,7 +560,7 @@ class SymbolDiffTest(unittest.TestCase):
 
 class ScopeTransactionTest(unittest.TestCase):
     def setUp(self):
-        self.fixture = fixtures.CheckpointTest()
+        self.fixture = fixtures.CheckpointFixture()
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
         f = self.fixture
@@ -528,7 +617,7 @@ class CategoryTransactionTest(unittest.TestCase):
                  ('runtime', 'component-b'), ('mixed', 'governance+tooling')]
         for category, profile_name in cases:
             with self.subTest(profile=profile_name):
-                f = fixtures.CheckpointTest()
+                f = fixtures.CheckpointFixture()
                 try:
                     f.setUp()
                     names = profile_name.split('+')

@@ -19,7 +19,7 @@ from governance.tools.worktrees import append_lists as A
 from governance.tools.worktrees import claims
 from governance.tools.lifecycle import early_approval as ea
 from governance.tools.support import local_state
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 from governance.tools.continuity import validate_continuity as continuity
 from governance.tools.worktrees import guard as w
 import repo_paths as rp
@@ -114,7 +114,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
 class WorktreeTest(unittest.TestCase):
     def setUp(self):
-        self.f = fixtures.CheckpointTest()
+        self.f = fixtures.CheckpointFixture()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.root = self.f.root

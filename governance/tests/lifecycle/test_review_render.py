@@ -10,7 +10,7 @@ import unittest.mock
 
 import checkpoint as c
 from governance.tools.lifecycle import review_render as r
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 
 DIGEST = 'a' * 64
 MESSAGE = 'Add the thing\n\n## Part\n- do it\n\nClass: tooling\nWorker: Human\n'
@@ -451,7 +451,7 @@ class TransactionTest(unittest.TestCase):
     """The checkpoint attaches the review and captures the estimate before the checks begin."""
 
     def setUp(self):
-        self.f = fixtures.CheckpointTest()
+        self.f = fixtures.CheckpointFixture()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.tool = self.f.tool

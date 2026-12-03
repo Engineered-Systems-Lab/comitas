@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from governance.tools.continuity import artifact_classification
 import checkpoint as c
 from governance.tools.lifecycle import commit_metadata as m
-from governance.tests.lifecycle import test_checkpoint
+from governance.tests.lifecycle import checkpoint_fixtures
 import repo_paths as rp
 
 
@@ -221,7 +221,7 @@ class MetadataTest(unittest.TestCase):
             m.classify_paths([rp.AGENTS], self.policy, self.profiles)
 
     def test_new_prepare_requires_metadata_before_any_staging(self):
-        fixture = test_checkpoint.CheckpointTest('test_active_hook_rejected')
+        fixture = checkpoint_fixtures.CheckpointFixture()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         policy = copy.deepcopy(fixture.policy)
@@ -268,7 +268,7 @@ class MetadataTest(unittest.TestCase):
                 m.validate_worker_context(metadata, context)
 
     def test_prepare_rejects_omitted_known_ai_configuration_before_staging(self):
-        fixture = test_checkpoint.CheckpointTest('test_active_hook_rejected')
+        fixture = checkpoint_fixtures.CheckpointFixture()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         policy = copy.deepcopy(fixture.policy)
@@ -382,7 +382,7 @@ class WorkerBootstrapTest(unittest.TestCase):
                 m.validate_worker_context({'worker': 'OpenAI Codex [fabricated]'}, value)
 
     def test_prepare_seals_frozen_context_and_later_stages_never_resolve(self):
-        fixture = test_checkpoint.CheckpointTest('test_active_hook_rejected')
+        fixture = checkpoint_fixtures.CheckpointFixture()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         policy = copy.deepcopy(fixture.policy)

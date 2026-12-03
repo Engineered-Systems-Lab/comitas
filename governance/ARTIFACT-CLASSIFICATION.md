@@ -162,6 +162,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tests/extensions/test_remove_extension.py` | tooling | tooling | - | - | - | - | - | - |
 | `governance/tests/fake_git.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
 | `governance/tests/lifecycle/__init__.py` | tooling | tooling | - | - | - | - | - | medium |
+| `governance/tests/lifecycle/checkpoint_fixtures.py` | tooling | tooling | - | - | checkpoint-fixtures | - | - | medium |
 | `governance/tests/lifecycle/test_approval_words.py` | tooling | tooling | - | - | approval-words | checkpoint | - | medium |
 | `governance/tests/lifecycle/test_checkpoint.py` | tooling | tooling | - | - | approval | - | - | medium |
 | `governance/tests/lifecycle/test_checkpoint_abandon.py` | tooling | tooling | - | - | abandon | checkpoint | - | medium |
@@ -171,6 +172,8 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tests/lifecycle/test_checkpoint_metadata.py` | tooling | tooling | - | - | selector | - | - | medium |
 | `governance/tests/lifecycle/test_checkpoint_overlay.py` | tooling | tooling | - | - | classification, selector | checkpoint | - | medium |
 | `governance/tests/lifecycle/test_checkpoint_reconcile.py` | tooling | tooling | - | - | reconcile | - | - | medium |
+| `governance/tests/lifecycle/test_checkpoint_runtime_overlay.py` | tooling | tooling | - | - | runtime-overlay | - | - | medium |
+| `governance/tests/lifecycle/test_checkpoint_scratch.py` | tooling | tooling | - | - | scratch-lifecycle | - | - | medium |
 | `governance/tests/lifecycle/test_commit_history_conformance.py` | tooling | tooling | - | - | selector | checkpoint | - | - |
 | `governance/tests/lifecycle/test_early_approval.py` | tooling | tooling | - | - | early-approval | checkpoint | - | medium |
 | `governance/tests/lifecycle/test_early_approval_preview_record.py` | tooling | tooling | - | - | early-approval, jobs | checkpoint | - | medium |

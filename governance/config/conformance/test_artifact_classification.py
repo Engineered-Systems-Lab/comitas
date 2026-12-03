@@ -240,6 +240,7 @@ APPROVAL_MEDIUM = (
     'governance/tests/lifecycle/test_approval_words.py', 'governance/config/conformance/test_artifact_classification.py',
     'governance/tests/lifecycle/test_checkpoint.py', 'governance/tests/lifecycle/test_checkpoint_abandon.py', 'governance/tests/lifecycle/test_checkpoint_deletion.py', 'governance/tests/lifecycle/test_checkpoint_evidence.py',
     'governance/tests/lifecycle/test_checkpoint_metadata.py', 'governance/tests/lifecycle/test_checkpoint_reconcile.py',
+    'governance/tests/lifecycle/test_checkpoint_runtime_overlay.py', 'governance/tests/lifecycle/test_checkpoint_scratch.py', 'governance/tests/lifecycle/checkpoint_fixtures.py',
     'governance/config/conformance/test_checkpoint_scope.py', 'governance/tests/worktrees/test_checkpoint_worktrees.py', 'governance/config/conformance/test_continuity.py',
     'governance/tests/lifecycle/test_early_approval.py', 'governance/tests/support/test_link_retarget.py',
     'governance/tests/support/test_runtime_guard.py', 'governance/tests/lifecycle/test_checkpoint_interpreter_pin.py',
@@ -452,7 +453,8 @@ class SensitivityRuleTest(unittest.TestCase):
                 self.assertFalse(c.Checkpoint.in_runtime(path, without, without))
         self.assertFalse(c.Checkpoint.in_runtime('open/low.txt', without, head))
         self.assertTrue(c.Checkpoint.in_runtime('area/new.txt', head), 'the candidate table alone still counts')
-        self.assertFalse(c.Checkpoint.in_runtime('area/new.txt', without, None), 'no HEAD table: the candidate decides')
+        # No HEAD table leaves the candidate's table alone here; the sealing pipeline refuses it first (derive_selection).
+        self.assertFalse(c.Checkpoint.in_runtime('area/new.txt', without, None))
 
     def test_a_path_with_no_row_at_head_and_a_blocked_path_are_high(self):
         candidate = self.build({'fresh/x.txt': full('fresh/x.txt', 'tooling', 'tooling')})

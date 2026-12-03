@@ -40,8 +40,18 @@ class Selection:
         table = self.table(policy, profiles)
         for path in manifest:  # A path can become frozen without changing its class.
             require(not table.in_boundary(path, 'frozen'), 'Frozen path cannot enter a checkpoint: ' + path)
-        head = self.head_table(profiles)
-        runtime = any(self.in_runtime(n, table, head) for n in manifest)
+        # The runtime Boundary of HEAD decides with the candidate's, so a HEAD table that cannot be read refuses here,
+        # in the one pipeline every sealed selection comes from, instead of leaving the candidate's table alone.
+        committed = self.committed_table()
+        require(committed is not None, 'The artifact classification table at HEAD cannot be read')
+        # A path that the candidate's own table takes off the runtime boundary cannot change in the same commit: it
+        # would be sealed as runtime, but the committed table no longer calls it runtime, so its follow-up could never
+        # be satisfied. Leaving the boundary and changing the path are separate transactions.
+        leaving = [n for n in manifest if committed.in_boundary(n, 'runtime') and not table.in_boundary(n, 'runtime')]
+        require(not leaving, 'A path leaves the runtime boundary in this candidate\'s artifact classification table and '
+                'changes in the same transaction: ' + ', '.join(leaving) + '; leaving the boundary and changing the '
+                'path are separate transactions')
+        runtime = any(self.in_runtime(n, table, committed) for n in manifest)
         name, profile = self.select_profile(manifest, policy, profiles, requested)
         profile = self.attach_classification(manifest, policy, profiles, profile)
         if policy.get('commit_metadata_required'):
@@ -128,7 +138,7 @@ class Selection:
         classification = {}
         path_profiles = {}
         table = self.table(policy, profiles)
-        head = self.head_table(profiles)
+        committed = self.committed_table()
         retargets = self.link_retargets(manifest, policy, table)
         for path in manifest:
             if path in retargets:
@@ -170,7 +180,7 @@ class Selection:
         # contribute, and the union over the manifest's runtime paths is sealed with the profile.
         runtime_required = []
         for path in manifest:
-            if self.in_runtime(path, table, head):
+            if self.in_runtime(path, table, committed):
                 declared = profiles['profiles'][path_profiles[path]].get('runtime_checks')
                 require(declared, 'Runtime path profile declares no runtime gates: ' + path)
                 for gate in declared:
@@ -215,6 +225,18 @@ class Selection:
         except (ValueError, UnicodeError, KeyError, TypeError):
             return None
 
+    def committed_table(self):
+        """The classification table as committed at HEAD, read with the profiles committed at HEAD, or None when either
+        cannot be read.
+
+        The runtime Boundary is a fact of the committed table alone, so it is read with HEAD's own profiles, as the
+        preparation gate reads it: a candidate that retires a profile HEAD's rows name cannot make the HEAD table
+        unreadable and so drop the runtime treatment those rows give."""
+        try:
+            return self.head_table(artifact_classification.profiles_from(self.head_text))
+        except (ValueError, UnicodeError, KeyError, TypeError):  # KeyError, TypeError: profiles of the wrong shape
+            return None
+
     def link_retargets(self, manifest, policy, table):
         """Manifest documents whose edit only retargets links as the policy's moves imply: {path: changes}."""
         documents, moves = link_retarget.settings(policy, table)
@@ -241,7 +263,8 @@ class Selection:
 
         The higher-of rule of the early approval applies to the Boundary column too: a candidate that removes a
         Boundary cell from its own table cannot lift the runtime treatment, and so cannot skip the records follow-up.
-        `head` is None only when the HEAD table cannot be read, which leaves the candidate's table alone."""
+        `head` is None only when the HEAD table cannot be read, which leaves the candidate's table alone; that happens
+        only outside the sealing pipeline, such as in the read-only estimate, because `derive_selection` refuses it."""
         return table.in_boundary(path, 'runtime') or (head is not None and head.in_boundary(path, 'runtime'))
 
     def changed_symbols(self, path):

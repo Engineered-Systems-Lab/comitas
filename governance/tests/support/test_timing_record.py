@@ -12,7 +12,7 @@ import unittest.mock
 import checkpoint as c
 from governance.tools.support import local_state
 from governance.tools.support import timing_record as t
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 import repo_paths as rp
 
 HERE = t.machine()
@@ -276,7 +276,7 @@ class TransactionTest(unittest.TestCase):
     """The checkpoint records after its checks, flags departures and never lets recording affect validation."""
 
     def setUp(self):
-        self.f = fixtures.CheckpointTest()
+        self.f = fixtures.CheckpointFixture()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.tool = self.f.tool

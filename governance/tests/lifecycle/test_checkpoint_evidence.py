@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import checkpoint as c
 from governance.tools.lifecycle import checkpoint_state
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 import repo_paths as rp
 
 
@@ -26,7 +26,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(profile['change_classification'], 'tooling')
 
     def setUp(self):
-        self.f = fixtures.CheckpointTest()
+        self.f = fixtures.CheckpointFixture()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.tool = self.f.tool

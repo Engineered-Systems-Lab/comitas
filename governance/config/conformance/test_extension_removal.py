@@ -198,7 +198,7 @@ class ScratchRepositoryTest(unittest.TestCase):
 
     def test_extension_removal_is_committed_while_candidate_runtime_stays_staged(self):
         from unittest.mock import patch
-        from governance.tests.lifecycle.test_checkpoint import build_runtime_repository
+        from governance.tests.lifecycle.checkpoint_fixtures import build_runtime_repository
         from governance.tools.continuity import validate_continuity as continuity
         from governance.tools.continuity.show_classification import head_table
         parent = Path(tempfile.mkdtemp(prefix='scratch-removal-runtime-'))
@@ -242,7 +242,7 @@ class ScratchRepositoryTest(unittest.TestCase):
 
     def test_runtime_candidate_is_validated_without_inventing_committed_runtime_history(self):
         from unittest.mock import patch
-        from governance.tests.lifecycle.test_checkpoint import build_runtime_repository
+        from governance.tests.lifecycle.checkpoint_fixtures import build_runtime_repository
         from governance.tools.continuity import validate_continuity as continuity
         parent = Path(tempfile.mkdtemp(prefix='scratch-runtime-'))
         self.addCleanup(shutil.rmtree, parent, onexc=forget_read_only)

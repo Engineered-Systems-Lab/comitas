@@ -72,10 +72,7 @@ class Lifecycle:
         # The obligation is judged by the table as committed at HEAD, never by the working copy, so an edit of the
         # table cannot reclassify the committed history and hide an outstanding runtime commit.
         # The profiles it names are read at HEAD too, so a candidate that retires a profile and moves its rows is no obstacle.
-        try:
-            table = self.head_table(artifact_classification.profiles_from(self.head_text))
-        except (ValueError, UnicodeError, KeyError, TypeError):  # KeyError, TypeError: profiles of the wrong shape
-            table = None
+        table = self.committed_table()
         require(table is not None, 'The artifact classification table at HEAD cannot be read')
         # A project with no runtime boundary has no runtime checkpoint to keep current. The change that adopts the
         # recovery chain adds the first checkpoint row, so it cannot find one at HEAD.
@@ -143,9 +140,9 @@ class Lifecycle:
             return True
         try:
             settings = artifact_classification.devlog_settings_from(self.head_text(artifact_classification.DEVLOG))
-            table = self.head_table(artifact_classification.profiles_from(self.head_text))
-        except (ValueError, UnicodeError, KeyError, TypeError):  # KeyError, TypeError: a profiles file of the wrong shape
+        except (ValueError, UnicodeError, KeyError, TypeError):
             return False
+        table = self.committed_table()
         if not settings['enabled'] or table is None or not name.startswith(settings['folder'] + '/'):
             return False
         known = table.classify(name)

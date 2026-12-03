@@ -122,6 +122,26 @@
       "-k",
       "CheckpointTest"
     ],
+    "checkpoint-runtime-overlay": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests",
+      "-p",
+      "test_checkpoint_runtime_overlay.py",
+      "-v"
+    ],
+    "checkpoint-scratch": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests",
+      "-p",
+      "test_checkpoint_scratch.py",
+      "-v"
+    ],
     "diff-viewer": [
       "{python}",
       "-B",

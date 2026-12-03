@@ -4,7 +4,7 @@ A test that only needs the tool to *read* committed content (the classification 
 the feature file on main) uses `FakeGit` instead of hand-rolling `tool.git = lambda ...`. The fake answers every
 read the tool makes with a sane default, so a new read added to the tool does not break an unrelated test, and a
 test states only the facts it cares about. A test that needs real Git behavior (an index, a commit, a worktree)
-builds a disposable repository the way `governance/tests/lifecycle/test_checkpoint.py` does; it does not fake Git.
+builds a disposable repository with `governance/tests/lifecycle/checkpoint_fixtures.py`; it does not fake Git.
 
     fake = FakeGit({'governance/ARTIFACT-CLASSIFICATION.md': table_text})
     tool = bare_tool(root, fake)                   # a Checkpoint with no repository behind it

@@ -7,12 +7,12 @@ import unittest
 from unittest.mock import patch
 
 import checkpoint as c
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 
 
 class AbandonTest(unittest.TestCase):
     def setUp(self):
-        self.f = fixtures.CheckpointTest()
+        self.f = fixtures.CheckpointFixture()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.tool = self.f.tool

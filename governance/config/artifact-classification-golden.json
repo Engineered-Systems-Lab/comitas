@@ -509,6 +509,19 @@
       "why": "removing the package marker silently drops every tooling test from discovery",
       "approval_sensitivity": "medium"
     },
+    "governance/tests/lifecycle/checkpoint_fixtures.py": {
+      "class": "tooling",
+      "profile": "tooling",
+      "boundary": [],
+      "bound": false,
+      "invariants": [
+        "checkpoint-fixtures"
+      ],
+      "subclass": [],
+      "reachable": false,
+      "why": "the shared fixtures of the checkpoint tests; an edit runs every module that uses them",
+      "approval_sensitivity": "medium"
+    },
     "governance/tests/lifecycle/test_checkpoint.py": {
       "class": "tooling",
       "profile": "tooling",
@@ -520,6 +533,32 @@
       "subclass": [],
       "reachable": false,
       "why": "pins the checkpoint approval behavior",
+      "approval_sensitivity": "medium"
+    },
+    "governance/tests/lifecycle/test_checkpoint_runtime_overlay.py": {
+      "class": "tooling",
+      "profile": "tooling",
+      "boundary": [],
+      "bound": false,
+      "invariants": [
+        "runtime-overlay"
+      ],
+      "subclass": [],
+      "reachable": false,
+      "why": "pins the runtime commit and its continuity follow-up",
+      "approval_sensitivity": "medium"
+    },
+    "governance/tests/lifecycle/test_checkpoint_scratch.py": {
+      "class": "tooling",
+      "profile": "tooling",
+      "boundary": [],
+      "bound": false,
+      "invariants": [
+        "scratch-lifecycle"
+      ],
+      "subclass": [],
+      "reachable": false,
+      "why": "pins finishing a transaction and clearing its scratch",
       "approval_sensitivity": "medium"
     },
     "governance/tests/lifecycle/test_commit_history_conformance.py": {

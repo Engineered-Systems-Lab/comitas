@@ -8,7 +8,7 @@ import unittest
 from governance.tools.continuity import artifact_classification as ac
 import checkpoint as c
 from governance.tools.lifecycle import early_approval as ea
-from governance.tests.lifecycle import test_checkpoint as fixtures
+from governance.tests.lifecycle import checkpoint_fixtures as fixtures
 from governance.tests.worktrees import test_checkpoint_worktrees as lifecycle
 from governance.tools.worktrees import guard as w
 
@@ -26,7 +26,7 @@ def table_with(rows, historical=()):
 
 class DeletedPathTest(unittest.TestCase):
     def setUp(self):
-        self.f = fixtures.CheckpointTest()
+        self.f = fixtures.CheckpointFixture()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
         self.root, self.tool = self.f.root, self.f.tool
