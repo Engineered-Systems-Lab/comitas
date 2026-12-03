@@ -13,6 +13,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unicodedata
@@ -44,6 +45,7 @@ ATTRIBUTION_BUDGET = 40_000_000  # line comparisons the round stripes may spend 
 HISTORY_KIND = 'preview-history'
 HISTORY_PREFIX = 'history-'
 FINDINGS_PREFIX = 'review-'  # a reviewed preview is one that the mission's review folder holds review-<preview id>.md for (job_where's FINDINGS_PATTERN)
+FINDINGS_FILE = re.compile(r'review-([0-9a-f]{32})\.md')  # the whole name of a findings file, as review_step.py's FINDINGS_FILE
 MAX_ONLY = 20  # files per base that differ from the preview and not from the parent, each given a section of its own
 STRIPES = 3  # the last rounds that get a stripe of their own; older ones share the earlier stripe
 HEX = '0123456789abcdef'
@@ -524,15 +526,16 @@ def is_id(value, size):
 
 
 def read_history(repo, folder, record):
-    """(entries, problems): the verified preview-history records of the mission in `folder`, in the mission's order, and one line for each file that
-    could not be used. A record is trusted only when it carries this checkout's authentication code and names this mission's branch and parent, so an
+    """(entries, problems, carried): the verified preview-history records of the mission in `folder`, in the mission's order, one line for each file
+    that could not be used, and {preview id: seq} of the authentic records of this mission refused only because they were made on another parent (what
+    a carry leaves). A record is trusted only when it carries this checkout's authentication code and names this mission's branch and parent, so an
     edited file cannot make the page show a wrong round. Nothing is written or guessed."""
-    entries, problems = [], []
+    entries, problems, carried = [], [], {}
     try:
         key = receipt_key(repo)
         names = sorted(path for path in Path(folder).iterdir() if path.name.startswith(HISTORY_PREFIX) and path.name.endswith('.json'))
     except (OSError, ViewerError) as error:
-        return entries, ['the preview history cannot be read: %s' % error]
+        return entries, ['the preview history cannot be read: %s' % error], carried
     for path in names:
         try:
             require(path.is_file() and not path.is_symlink(), 'not a plain file')
@@ -545,13 +548,15 @@ def read_history(repo, folder, record):
                     'not the history record its name says')
             require(is_id(body.get('tree'), 40) and is_id(body.get('parent'), 40) and isinstance(body.get('seq'), int) and body['seq'] >= 1, 'incomplete')
             require(body.get('branch') == record['branch'], 'belongs to another mission')
+            if body['parent'] != record['parent']:  # authentic and of this mission: a preview made before a carry, placed but never compared
+                carried[body['preview_id']] = body['seq']
             require(body['parent'] == record['parent'], 'made on another parent commit (the base moved), so its tree is not a round of this candidate')
             entries.append(body)
         except (OSError, ValueError) as error:
             problems.append('%s: %s' % (path.name, error))
         except RecursionError:  # json.loads of a deeply nested file: refused alone, so its round shows as unavailable
             problems.append('%s: nested too deeply to be parsed' % path.name)
-    return sorted(entries, key=lambda body: body['seq']), problems
+    return sorted(entries, key=lambda body: body['seq']), problems, carried
 
 
 def tree_exists(repo, tree):
@@ -569,7 +574,7 @@ def load_rounds(repo, kind, record):
         folder = review_folder(repo, record['branch'])
     except ViewerError:
         return None, 'No preview history: the mission review folder was not found, so only the comparison with the parent is possible.'
-    entries, problems = read_history(repo, folder, record)
+    entries, problems, carried = read_history(repo, folder, record)
     why = ''.join(' (%s)' % problem for problem in problems)
     if kind == PREVIEW:
         ids = [entry['preview_id'] for entry in entries]
@@ -586,16 +591,21 @@ def load_rounds(repo, kind, record):
     if not chosen:
         return None, 'No preview history is recorded for this mission, so only the comparison with the parent is possible. Previews made before the history existed have none.' + why
     rounds, previous = [], 0
-    known = {entry['preview_id'] for entry in entries}
-    try:  # a findings file for a preview without a verified record: an unknown round may be a reviewed one
-        unplaced = any(path.name.startswith(FINDINGS_PREFIX) and path.name.endswith('.md') and path.name[len(FINDINGS_PREFIX):-3] not in known
-                       for path in folder.iterdir())
+    reviewed = set()  # the previews the findings files name: plain files whose whole name is review-<preview id>.md, as review_step.py counts them
+    try:
+        for path in folder.iterdir():
+            found = FINDINGS_FILE.fullmatch(path.name)
+            if found and path.is_file() and not path.is_symlink():
+                reviewed.add(found[1])
     except OSError:
         unplaced = True
+    else:  # a reviewed preview with no verified record, not even one from before a carry: it may be the latest reviewed one (review_step.py round_of)
+        unplaced = bool(reviewed - {entry['preview_id'] for entry in entries} - set(carried))
+    carried_reviewed = {seq for preview_id, seq in carried.items() if preview_id in reviewed}
     for entry in chosen:
         for missing in range(previous + 1, entry['seq']):  # a record that was refused or is gone: the round stays, with nothing known of it
             rounds.append({'number': missing, 'id': None, 'tree': None, 'time': None, 'reviewed': False, 'available': False, 'missing': True,
-                           'maybe_reviewed': unplaced})
+                           'maybe_reviewed': unplaced or missing in carried_reviewed, 'reviewed_before_carry': missing in carried_reviewed})
         previous = entry['seq']
         findings = folder / (FINDINGS_PREFIX + entry['preview_id'] + '.md')
         rounds.append({'number': entry['seq'], 'id': entry['preview_id'], 'tree': entry['tree'], 'time': entry['recorded_at'],
@@ -604,6 +614,7 @@ def load_rounds(repo, kind, record):
         rounds.append({'number': chosen[-1]['seq'] + 1, 'id': None, 'tree': record['tree'], 'time': None, 'reviewed': False, 'available': True})
     for rank, item in enumerate(reversed(rounds)):
         item['rank'] = rank  # the candidate's own round is 0
+    rounds[-1]['unplaced'] = unplaced  # read by history_plan: the latest reviewed preview is then not known
     return rounds, ('Some history records were refused, so the rounds they stand for are shown as unknown, not guessed: ' + '; '.join(problems) + '.') if problems else None
 
 
@@ -671,8 +682,11 @@ def history_plan(repo, parent, tree, items, rounds):
     since, since_gone = None, None  # the latest reviewed preview, embedded or not, even when it equals the candidate: then nothing changed since it
     latest = [item for item in earlier if item['reviewed']]
     unknown = [item for item in earlier if item.get('maybe_reviewed')]
+    since_unknown = bool(rounds[-1].get('unplaced'))  # a findings file names a preview with no verified record: no baseline at all, as review_step.py refuses one
     if unknown and (not latest or unknown[-1]['number'] > latest[-1]['number']):
         since_gone = unknown[-1]  # it may be the last reviewed preview: an older baseline could hide what changed since it, a revert included
+    elif since_unknown:
+        pass  # the unplaced preview has no round on this page to name, and may still be the latest reviewed one
     elif latest:
         item = latest[-1]
         if item['items'] is not None:
@@ -686,7 +700,8 @@ def history_plan(repo, parent, tree, items, rounds):
                 since_gone = item
         else:
             since_gone = item
-    return {'rounds': rounds, 'earlier': earlier, 'bases': bases, 'default': default, 'since': since, 'since_gone': since_gone, 'steps': round_steps(repo, parent, rounds),
+    return {'rounds': rounds, 'earlier': earlier, 'bases': bases, 'default': default, 'since': since, 'since_gone': since_gone,
+            'since_unknown': since_unknown and since_gone is None, 'steps': round_steps(repo, parent, rounds),
             'info': {item['number']: item for item in rounds}, 'budget': ATTRIBUTION_BUDGET}
 
 
@@ -1081,8 +1096,13 @@ def build_page(kind, facts, items, sections, omitted, job=None, plan=None, own='
     control = controls(plan) if plan else ''
     rules = base_rules(plan) if plan else ''
     notice = ('<p class="note">Files marked changed since %s, the last reviewed preview, differ from it; the dot in the tree marks them too.</p>' % round_name(since[0])) if since else (
+        ('<p class="note">%s may be the last reviewed preview: it cannot be compared (%s), so no file is marked as changed since a review.</p>' % (
+            round_name(plan['since_gone']), show(plan['since_gone']['state']))) if plan and plan['since_gone'] and plan['since_gone'].get('missing')
+        and not plan['since_gone'].get('reviewed_before_carry') else  # a round with no verified record: whether it was reviewed is not known
         ('<p class="note">The last reviewed preview, %s, cannot be compared (%s), so no file is marked as changed since a review.</p>' % (
             round_name(plan['since_gone']), show(plan['since_gone']['state'] or 'its tree cannot be read'))) if plan and plan['since_gone'] else
+        ('<p class="note">A findings file names a preview whose history record was refused or is missing, so the last reviewed preview is not known '
+         'and no file is marked as changed since a review.</p>') if plan and plan.get('since_unknown') else
         '<p class="note">No earlier preview of this mission was reviewed, so no file is marked as changed since a review.</p>' if plan else '')
     aid = ('<p class="note">Display aid: a file moved with at least %d%% of it unchanged is shown as one renamed entry, paired by this page from the recorded parent and candidate. '
            'The checkpoint tool records a move as a deletion and an addition, and its review and the sealed diff list it that way.</p>' % SIMILARITY) if any(i['status'] == 'R' for i in items) else ''
@@ -1187,7 +1207,7 @@ def run_sealed(args):
 
 
 def page_name(kind, ident, rounds):
-    """diff-<kind>-R<n>-<id>.html, the round being the candidate's own, so that the pages of a mission sort in order; without one, no R part."""
+    """diff-<kind>-R<n>-<id>.html, the round being the candidate's own, so that the pages of a mission read in order (a plain sort puts R10 before R2); without one, no R part."""
     own = own_round(rounds)
     return 'diff-%s-%s%s.html' % (kind, own + '-' if own else '', ident)
 
