@@ -1228,6 +1228,22 @@ class RoundsTest(RoundsFixture):
         moved, _ = render.load_rounds(self.root, render.SEALED, dict(self.record(), id='s' * 32, tree=self.parent))  # no preview has this tree: one more round of its own
         self.assertEqual([(r['number'], r['id']) for r in moved][-1], (4, None))
 
+    def test_the_page_name_title_and_bar_carry_the_candidate_round_and_none_without_a_history(self):
+        rounds = lambda record, kind=render.PREVIEW: render.load_rounds(self.root, kind, record)[0]
+        self.assertEqual(render.page_name(render.PREVIEW, self.ids[2], rounds(self.record())), 'diff-preview-R3-%s.html' % self.ids[2])
+        self.assertEqual(render.page_name(render.PREVIEW, self.ids[1], rounds(self.record(2))), 'diff-preview-R2-%s.html' % self.ids[1])
+        sealed = dict(self.record(), id='s' * 32)
+        self.assertEqual(render.page_name(render.SEALED, 's' * 32, rounds(sealed, render.SEALED)), 'diff-sealed-R3-%s.html' % ('s' * 32))
+        moved = dict(sealed, tree=self.parent)  # a sealed tree no preview has: the page's own next round
+        self.assertEqual(render.page_name(render.SEALED, 's' * 32, rounds(moved, render.SEALED)), 'diff-sealed-R4-%s.html' % ('s' * 32))
+        self.assertEqual(render.page_name(render.PREVIEW, self.ids[2], None), 'diff-preview-%s.html' % self.ids[2])
+        text = self.page()
+        self.assertIn('<title>Diff preview R3: demo_job</title>', text)
+        self.assertIn('<strong>PREVIEW R3 of demo_job (no approval)</strong>', text)
+        sealed_page = render.build(self.root, render.SEALED, sealed, None, [], rounds(sealed, render.SEALED), None)
+        self.assertIn('<title>Diff sealed R3</title>', sealed_page)
+        self.assertIn('<strong>SEALED REVIEW R3</strong>', sealed_page)
+
     def test_without_a_history_the_page_says_so_and_is_the_plain_comparison_with_the_parent(self):
         for path in self.review.glob('history-*.json'):
             path.unlink()

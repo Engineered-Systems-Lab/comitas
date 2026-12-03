@@ -611,6 +611,11 @@ def round_name(item):
     return 'R%d' % item['number']
 
 
+def own_round(rounds):
+    """The candidate's own round (`R2`) for the page's name, title and bar, or '' when there is no preview history: never a guessed round."""
+    return round_name(rounds[-1]) if rounds else ''
+
+
 def round_text(item):
     """The words of a round for the hover box and the legend: `Round 2, preview <id>, reviewed`."""
     if item.get('missing'):
@@ -989,11 +994,10 @@ def page(*arguments):
     return text.replace('@@HASH@@', digest).replace('@@SCRIPT@@', SCRIPT)
 
 
-def headline(kind, job):
-    """The bar's label: the kind as before, naming the Job when it is known."""
-    if not job:
-        return html.escape(LABELS[kind])
-    return ('PREVIEW of %s (no approval)' if kind == PREVIEW else 'SEALED REVIEW of %s') % show(job)
+def headline(kind, job, own=''):
+    """The bar's label: the kind as before, with the candidate's round when it is known, naming the Job when it is known."""
+    name = ('PREVIEW' if kind == PREVIEW else 'SEALED REVIEW') + (' ' + own if own else '')
+    return html.escape(name) + (' of %s' % show(job) if job else '') + (' (no approval)' if kind == PREVIEW else '')
 
 
 
@@ -1054,7 +1058,7 @@ def base_rules(plan):
     return out
 
 
-def build_page(kind, facts, items, sections, omitted, job=None, plan=None):
+def build_page(kind, facts, items, sections, omitted, job=None, plan=None, own=''):
     def fact(name, value, wide=False):
         return '<div class="fact%s"><span class="k">%s</span><span class="v">%s</span></div>' % (
             ' wide' if wide else '', html.escape(name), value if isinstance(value, Markup) else show(str(value)))
@@ -1090,7 +1094,7 @@ def build_page(kind, facts, items, sections, omitted, job=None, plan=None):
             '%s%s\n<p class="fine">Built from the recorded parent commit and candidate tree only, never the working tree. '
             'A reading aid: it grants no approval and records nothing; the decision is taken in the conversation.</p>\n'
             '</div></div></main><script>@@SCRIPT@@</script></body></html>\n') % (
-        ('Diff %s: %s' % ('preview' if kind == PREVIEW else 'sealed review', show(job))) if job else 'Diff ' + kind, STYLE, rules, kind, headline(kind, job),
+        ' '.join(['Diff', ('preview' if kind == PREVIEW else 'sealed review') if job else kind] + ([own] if own else [])) + (': ' + show(job) if job else ''), STYLE, rules, kind, headline(kind, job, own),
         'Read-only view of the exact candidate; not an approval.' if kind == PREVIEW else 'Read-only view of the exact sealed candidate; the decision is taken in the conversation.',
         control, rows, tree(items, shown, since, plan), 'Files' if plan else 'Files (%d)' % len(items), head_extra, listing, aid, notice, ''.join(sections), more)
 
@@ -1139,7 +1143,7 @@ def build(repo, kind, record, job, extra, rounds=None, reason=None):
     if plan and reason:
         facts.append(('Rounds notice', reason))
     facts.append(('Totals', '%d files, +%d -%d lines' % (len(items), sum(c[0] for c in totals), sum(c[1] for c in totals))))
-    return page(kind, facts, items, sections, len(items) > MAX_FILES, job, plan)
+    return page(kind, facts, items, sections, len(items) > MAX_FILES, job, plan, own_round(rounds))
 
 
 def review_folder(repo, branch):
@@ -1167,7 +1171,7 @@ def run_preview(args):
     rounds, reason = load_rounds(repo, PREVIEW, record)
     text = build(repo, PREVIEW, record, args.job, [('Manifest', ', '.join(record['manifest']))], rounds, reason)
     folder = args.output_dir or Path(args.preview).resolve().parent
-    return write(folder, 'diff-preview-%s.html' % record['id'], text)
+    return write(folder, page_name(PREVIEW, record['id'], rounds), text)
 
 
 def run_sealed(args):
@@ -1179,7 +1183,13 @@ def run_sealed(args):
     rounds, reason = load_rounds(repo, SEALED, packet)
     text = build(repo, SEALED, packet, args.job or packet.get('job_handle'), [('Seal (prepared_sha256)', sha)], rounds, reason)
     folder = args.output_dir or review_folder(repo, packet['branch'])
-    return write(folder, 'diff-sealed-%s.html' % packet['id'], text)
+    return write(folder, page_name(SEALED, packet['id'], rounds), text)
+
+
+def page_name(kind, ident, rounds):
+    """diff-<kind>-R<n>-<id>.html, the round being the candidate's own, so that the pages of a mission sort in order; without one, no R part."""
+    own = own_round(rounds)
+    return 'diff-%s-%s%s.html' % (kind, own + '-' if own else '', ident)
 
 
 def page_link(path):
