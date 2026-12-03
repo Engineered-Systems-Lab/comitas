@@ -2,6 +2,12 @@
 
 This changelog is curated, not generated. An entry says what someone who has adopted Comitas must do or know; if it could be produced from `git log`, it does not belong here, and an entry points to a decision or a document instead of copying text. The version is in [VERSION](VERSION). A release that needs action from adopters gets a Migration note under it, written when that first change is made. A release heading carries the date the release was made, written `## <version> (YYYY-MM-DD)`. Entries collect under `## Unreleased` until the lead developer cuts a release, which dates the heading and sets VERSION.
 
+## Unreleased
+
+**The go line says what a failed check does, and a review button on a reviewed preview replaces its findings.** The go line that an eligible preview prints now says that any difference returns to the sealed review and its Approve and that a failed check stops the prepare; [Early conditional approval](CHECKPOINT-WORKFLOW.md#early-conditional-approval), the [tool reference](CHECKPOINT-TOOL-CONSENT.md#early-conditional-approval) and the docstring of the early approval helpers say the same, and a failed check leaves the packet in `prepare-failed` before anything is sealed. The behavior is unchanged; only the wording was wrong. [Offering it](REVIEW-STEP.md#offering-it) of the review step now says that a review button on a preview that already has its findings file also passes `--replace`, without which the run keeps that file and starts no reviewer. No adopter action beyond replacing `governance/`.
+
+**The diff page line stands on its own line.** The worker writes one blank line before the `Diff page:` line, so that it no longer renders as part of the last bullet of a bulleted Review focus; the line's form and place are unchanged ([where the link goes](extensions/diff_viewer/README.md#where-the-link-goes)). No adopter action beyond replacing `governance/`.
+
 ## 0.10.2 (2026-11-28)
 
 This release fixes what adopters reported after 0.10.1, the checks that hung on Windows when `git` is Git for Windows' launcher and Mission Control refreshes that failed on a declared history exception, and adds declared worker attributions and the review buttons at the go.
