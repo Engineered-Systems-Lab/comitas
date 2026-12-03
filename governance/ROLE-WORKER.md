@@ -47,7 +47,7 @@ Lead developer's comments: F<n> <their words, corrected only for typos> | none
 
 ## Offering a review
 
-The message that asks for the go on a preview always offers three buttons: `Go`, `Review with Codex` and `Review with Claude` ([offering it](REVIEW-STEP.md#offering-it)); a host without a dialog lists the same three replies as text. `Go` is the go. A review button runs that reviewer on the preview you showed, by the run path, or by the paste path when the run cannot. You start nothing the lead developer did not choose, show the findings verbatim and answer them as above, then ask again with the same dialog on the preview that is then current. A fix after a review is a new preview and a fresh go.
+The message that asks for the go on a preview always offers three buttons: `Go`, `Review with Codex` and `Review with Claude` ([offering it](REVIEW-STEP.md#offering-it)), in one dialog of your host that holds all three; a host with no such dialog lists the same three replies as text, and never drops one. `Go` is the go. A review button runs that reviewer on the preview you showed, by the run path, or by the paste path when the run cannot. You start nothing the lead developer did not choose, show the findings verbatim and answer them as above, then ask again with the same dialog on the preview that is then current. A fix after a review is a new preview and a fresh go.
 
 ## The optional diff viewer
 

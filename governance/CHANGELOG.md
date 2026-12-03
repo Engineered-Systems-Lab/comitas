@@ -4,6 +4,8 @@ This changelog is curated, not generated. An entry says what someone who has ado
 
 ## Unreleased
 
+**The go is asked in a dialog that holds all three buttons.** A worker asks for the go with a dialog of its host that holds `Go`, `Review with Codex` and `Review with Claude` together (in the Claude Code desktop app the multiple-choice question dialog, not the next-step box, which holds two); a host whose dialogs hold fewer asks with the three choices as text, as a host without a dialog does ([offering it](REVIEW-STEP.md#offering-it)). No adopter action beyond replacing `governance/`.
+
 **The diff viewer's Since review baseline follows the review step.** The diff page marks no file as changed since a review whenever a findings file names a preview without a verified history record, as `review_step.py` already refused a baseline then; it counts only plain `review-<preview id>.md` files, and previews from before a carry no longer hide the marks ([review rounds](extensions/diff_viewer/README.md#review-rounds)). No adopter action beyond replacing `governance/`.
 
 **The diff page names the candidate's round.** The diff viewer's page file is now `diff-preview-R<n>-<preview id>.html` or `diff-sealed-R<n>-<transaction id>.html`, and its browser title and top bar carry the same `R<n>`, the candidate's round as the page numbers it, so the pages of a mission read in order; a page without preview history keeps the names it had ([Use](extensions/diff_viewer/README.md#use)). The worker still copies the printed `Diff page:` line verbatim. No adopter action beyond replacing `governance/`.
