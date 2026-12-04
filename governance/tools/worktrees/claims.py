@@ -711,12 +711,28 @@ def process_info(pid):
         return None
     except PermissionError:
         pass
-    token = None
     try:
         token = Path('/proc/%d/stat' % pid).read_text().rsplit(')', 1)[1].split()[19]
     except (OSError, IndexError):
-        pass
+        token = ps_start(pid)
     return token, True
+
+
+LSTART = 'lstart:'
+
+
+def ps_start(pid):
+    """The start time `ps` reports where /proc is missing (macOS), tagged so that it is never compared with a /proc token.
+
+    `lstart` prints local time in the locale's words, so it runs in the C locale and in UTC: the same process then gives
+    the same token at the claim and at the check, whatever the caller's locale or time zone. None when `ps` cannot say."""
+    try:
+        done = subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], capture_output=True, text=True, timeout=5,
+                              env=dict(os.environ, LC_ALL='C', TZ='UTC0'))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = ' '.join(done.stdout.split())
+    return LSTART + text if done.returncode == 0 and text else None
 
 
 def process_start(pid):
@@ -737,9 +753,12 @@ def pid_state(pid, started):
         return None
     if info is None or not info[1]:
         return False
-    if started and info[0] and info[0] != started:
-        return False
-    return True
+    if not started:
+        return True
+    token = info[0]
+    if not token or token.startswith(LSTART) != started.startswith(LSTART):
+        return None  # a start time was recorded but cannot be compared now: unknown, never live
+    return token == started
 
 
 # ---- Hooks: best effort, never raise ------------------------------------------------------------

@@ -333,13 +333,84 @@ class LivenessTest(unittest.TestCase):
         self.assertFalse(claims.pid_state(child.pid, started))
 
     def test_a_reused_pid_with_another_start_time_is_not_the_command(self):
-        self.assertFalse(claims.pid_state(os.getpid(), 'not-the-start-token'))
+        # A token of the same kind as this machine's, so that the comparison is made (False), not refused (None).
+        kind = claims.LSTART if (claims.process_start(os.getpid()) or '').startswith(claims.LSTART) else ''
+        self.assertIs(claims.pid_state(os.getpid(), kind + 'not-the-start-token'), False)
 
     def test_unknown_inputs_are_unknown_or_dead_never_an_exception(self):
         self.assertIsNone(claims.pid_state(None, None))
         self.assertFalse(claims.pid_state(2 ** 22 + 12345, None))
         with patch.object(claims, 'process_info', side_effect=OSError('denied')):
             self.assertIsNone(claims.pid_state(1, None))
+
+
+class PosixStartTest(unittest.TestCase):
+    """The POSIX branch on any machine: stand-ins for /proc, `ps` and the signal probe, so no process is touched."""
+
+    LSTART = 'Thu Dec  3 10:00:00 2026\n'
+    STAT = '123 (py) S ' + ' '.join(str(i) for i in range(1, 30))
+
+    def posix(self, stat=None, ps=None):
+        """Run the POSIX branch with /proc/<pid>/stat holding `stat` (missing when None) and `ps` answering `ps`
+        (a CompletedProcess, or an exception to raise). Returns the stand-in of subprocess.run."""
+        class FakePath:
+            def __init__(self, path):
+                self.path = path
+
+            def read_text(self):
+                if stat is None:
+                    raise FileNotFoundError(self.path)
+                return stat
+        if isinstance(ps, BaseException):
+            run = patch.object(claims.subprocess, 'run', side_effect=ps)
+        else:
+            run = patch.object(claims.subprocess, 'run', return_value=ps)
+        for patcher in (patch.object(claims.os, 'name', 'posix'), patch.object(claims.os, 'kill'),
+                        patch.object(claims, 'Path', FakePath)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        fake = run.start()
+        self.addCleanup(run.stop)
+        return fake
+
+    def answer(self, stdout, code=0):
+        return subprocess.CompletedProcess(['ps'], code, stdout, '')
+
+    def test_proc_is_read_first_and_ps_is_not_run(self):
+        fake = self.posix(stat=self.STAT)
+        self.assertEqual(claims.process_info(123), ('19', True))
+        fake.assert_not_called()
+
+    def test_without_proc_ps_gives_a_tagged_start_time_in_the_c_locale_and_utc(self):
+        fake = self.posix(ps=self.answer(self.LSTART))
+        self.assertEqual(claims.process_info(123), ('lstart:Thu Dec 3 10:00:00 2026', True))
+        argv, kwargs = fake.call_args
+        self.assertEqual(argv[0], ['ps', '-o', 'lstart=', '-p', '123'])
+        self.assertEqual((kwargs['env']['LC_ALL'], kwargs['env']['TZ']), ('C', 'UTC0'))
+
+    def test_a_ps_start_time_matches_itself_and_tells_a_reused_pid(self):
+        self.posix(ps=self.answer(self.LSTART))
+        self.assertIs(claims.pid_state(123, 'lstart:Thu Dec 3 10:00:00 2026'), True)
+        self.assertIs(claims.pid_state(123, 'lstart:Wed Dec 2 09:00:00 2026'), False)
+
+    def test_no_start_time_now_is_unknown_when_one_was_recorded(self):
+        for ps in (FileNotFoundError('ps'), subprocess.TimeoutExpired('ps', 5), self.answer(''),
+                   self.answer(self.LSTART, code=1)):
+            with self.subTest(ps=ps):
+                self.posix(ps=ps)
+                self.assertIsNone(claims.process_info(123)[0])
+                self.assertIsNone(claims.pid_state(123, 'lstart:Thu Dec 3 10:00:00 2026'))
+                self.assertIsNone(claims.pid_state(123, '4242'))
+                self.assertTrue(claims.pid_state(123, None))
+                self.doCleanups()
+
+    def test_start_times_of_two_kinds_are_never_compared(self):
+        self.posix(ps=self.answer(self.LSTART))
+        self.assertIsNone(claims.pid_state(123, '4242'))
+        self.doCleanups()
+        self.posix(stat=self.STAT)
+        self.assertIsNone(claims.pid_state(123, 'lstart:Thu Dec 3 10:00:00 2026'))
+        self.assertIs(claims.pid_state(123, '4242'), False)
 
 
 if __name__ == '__main__':
