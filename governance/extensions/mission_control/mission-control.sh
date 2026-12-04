@@ -10,8 +10,10 @@ mkdir -p "$LOG_DIR"
 exec > >(tee -a "$LOG_FILE") 2>&1
 cd "$ROOT"
 
-python -c 'import sys; assert sys.version_info >= (3,13), f"Python 3.13+ required, found {sys.version}"'
+PY="$(command -v python || command -v python3 || true)"
+[ -n "$PY" ] || { echo "FAIL: no Python on PATH; run the script with the path of a Python 3.13 or later" >&2; exit 1; }
+"$PY" -c 'import sys; assert sys.version_info >= (3,13), f"Python 3.13+ required, found {sys.version}"'
 
 echo "Log: $LOG_FILE"
 
-exec python -B governance/extensions/mission_control/ui/serve.py "$@"
+exec "$PY" -B governance/extensions/mission_control/ui/serve.py "$@"

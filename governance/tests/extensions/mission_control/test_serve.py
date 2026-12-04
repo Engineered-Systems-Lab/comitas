@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import struct
 import subprocess
@@ -692,6 +693,71 @@ class ProjectIdentityTest(Fixture):
                 name, detail = serve.project_identity(Path('mission-folder'))
                 self.assertEqual(name, 'Project unavailable')
                 self.assertIn(str(error), detail)
+
+
+class LauncherInterpreterTest(unittest.TestCase):
+    """mission-control.sh takes `python`, else `python3`, from PATH; PATH here holds only stand-ins, so no real one is found.
+    The bash on PATH names the tools the launcher needs, from its own PATH; a bash that cannot see the launcher (WSL's from
+    PowerShell) or lacks a tool skips the class with the reason, instead of failing outside the launcher."""
+    LAUNCHER = 'governance/extensions/mission_control/mission-control.sh'
+    TOOLS = ('dirname', 'date', 'mkdir', 'tee')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bash = shutil.which('bash')
+        if not cls.bash:
+            raise unittest.SkipTest('no bash on PATH')
+        try:
+            probe = subprocess.run([cls.bash, '-c', '[ -f "$1" ] && command -v ' + ' '.join(cls.TOOLS), 'probe',
+                                    str(rp.ROOT / cls.LAUNCHER)], capture_output=True, text=True, encoding='utf-8',
+                                   errors='replace', timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise unittest.SkipTest('%s cannot run: %s' % (cls.bash, error))
+        found = probe.stdout.split()
+        if probe.returncode or len(found) != len(cls.TOOLS):
+            raise unittest.SkipTest('%s cannot see the launcher or lacks one of %s; run the check from Git Bash'
+                                    % (cls.bash, ', '.join(cls.TOOLS)))
+        cls.tool_paths = dict(zip(cls.TOOLS, found))
+
+    def launch(self, *names):
+        with TemporaryDirectory() as scratch:
+            scratch = Path(scratch)
+            tools, calls = scratch / 'bin', scratch / 'calls'
+            tools.mkdir()
+            (scratch / self.LAUNCHER).parent.mkdir(parents=True)
+            shutil.copyfile(rp.ROOT / self.LAUNCHER, scratch / self.LAUNCHER)
+            scripts = {tool: 'exec "%s" "$@"' % path for tool, path in self.tool_paths.items()}
+            # A stand-in records its name and every argument, tab-separated, one line per call.
+            scripts.update({name: "{ printf '%s' " + name + "; printf '\\t%s' \"$@\"; printf '\\n'; } >> \"" + calls.as_posix() + '"'
+                            for name in names})
+            for name, body in scripts.items():
+                (tools / name).write_text('#!/bin/sh\n' + body + '\n', encoding='utf-8', newline='\n')
+                (tools / name).chmod(0o755)
+            result = subprocess.run([self.bash, str(scratch / self.LAUNCHER)], env={**os.environ, 'PATH': str(tools)},
+                                    capture_output=True, text=True, encoding='utf-8')
+            return result, [line.split('\t') for line in calls.read_text(encoding='utf-8').splitlines()] if calls.exists() else []
+
+    def assertRanCheckThenServer(self, calls, name):
+        """The chosen interpreter runs the 3.13 minimum check, then serve.py; nothing else is called."""
+        self.assertEqual([call[:2] for call in calls], [[name, '-c'], [name, '-B']])
+        self.assertIn('assert sys.version_info >= (3,13)', calls[0][2])
+        self.assertEqual(calls[1][2:], ['governance/extensions/mission_control/ui/serve.py'])
+
+    def test_python3_is_used_when_python_is_absent(self):
+        result, calls = self.launch('python3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRanCheckThenServer(calls, 'python3')
+
+    def test_python_comes_first_when_both_exist(self):
+        result, calls = self.launch('python', 'python3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRanCheckThenServer(calls, 'python')
+
+    def test_no_python_stops_with_one_message(self):
+        result, calls = self.launch()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('FAIL: no Python on PATH', result.stdout + result.stderr)
+        self.assertEqual(calls, [])
 
 
 if __name__ == '__main__':

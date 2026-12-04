@@ -1525,15 +1525,23 @@ class DataLauncherTest(unittest.TestCase):
             publish.assert_not_called()
         self.assertIsNone(launcher.local_snapshot(self.root))
 
-    @unittest.skipUnless(shutil.which('bash'), 'Bash required only for compatibility shim')
     def test_shell_shim_from_another_directory(self):
-        result = subprocess.run([shutil.which('bash'), str(self.root / MC_DATA),
+        # The bash on PATH must see the shim: from PowerShell it can be WSL's, which cannot read a Windows path.
+        bash, shim = shutil.which('bash'), str(self.root / MC_DATA)
+        try:
+            seen = bool(bash) and subprocess.run([bash, '-c', '[ -f "$1" ]', 'probe', shim], capture_output=True,
+                                                 timeout=60).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            seen = False
+        if not seen:
+            self.skipTest('needs a bash that can see the shim, such as Git Bash; found %s' % (bash or 'no bash'))
+        result = subprocess.run([bash, shim,
                                  'refresh'], cwd=self.temp.name, env=self.environment,
                                 capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(launcher.local_snapshot(self.root)['revision'], self.head())
         for args in ((), ('unknown',), ('check',), ('refresh', 'extra')):
-            result = subprocess.run([shutil.which('bash'), str(self.root / MC_DATA),
+            result = subprocess.run([bash, shim,
                                      *args], cwd=self.temp.name, env=self.environment, capture_output=True)
             self.assertEqual(result.returncode, 2)
         self.assertScratchClean()
