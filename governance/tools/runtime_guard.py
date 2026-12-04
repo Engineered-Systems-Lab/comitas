@@ -82,6 +82,9 @@ REGISTRY = {
             'dispose': GATED, 'claim-coordinator': GATED,
         },
     },
+    # Release readiness: it reads the repository and writes only clones, logs and its evidence file in the work folder
+    # the caller names; a moving ref of the repository does not change what it writes.
+    'release_check': LOCAL,
     # The review step: `tools` only reads; `run` reads the preview and the mission from Git state, starts the other vendor's
     # CLI read-only and then writes one findings file into the mission's review folder, so it is GATED.
     'review_step': {

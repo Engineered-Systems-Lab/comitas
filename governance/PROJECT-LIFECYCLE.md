@@ -162,39 +162,32 @@ The Comitas version is in [VERSION](VERSION), and each release is described in t
 
 ### Releasing Comitas
 
-This is how Comitas itself makes a release, so an adopter knows what a version names. Each change that an adopter must know about adds its entry under `## Unreleased` in the [Changelog](CHANGELOG.md), and entries collect there until the lead developer cuts a release. A cut is one governed change: it sets [VERSION](VERSION), turns the `## Unreleased` heading into `## <version> (YYYY-MM-DD)` with the date it lands, and adds a Migration note under any entry that needs one. No `## Unreleased` heading stays behind; the next change that lands creates it again. After the cut has landed, the release is checked as below, and only then does the Coordinator give the release commit an annotated tag `v<version>` on the lead developer's word, and the lead developer pushes it. A project upgrading may name a release by its tag or by its commit.
+This is how Comitas itself makes a release, so an adopter knows what a version names. Each change that an adopter must know about adds its entry under `## Unreleased` in the [Changelog](CHANGELOG.md), and entries collect there until the lead developer cuts a release. A cut is one governed change: it sets [VERSION](VERSION), turns the `## Unreleased` heading into `## <version> (YYYY-MM-DD)` with the date it lands, and adds a Migration note under any entry that needs one. No `## Unreleased` heading stays behind; the next change that lands creates it again. The release is checked as below, partly before the cut and partly after it lands; only when it is declared ready does the Coordinator give the release commit an annotated tag `v<version>` on the lead developer's word. A project upgrading may name a release by its tag or by its commit.
 
-**Readiness.** A release is declared ready by the lead developer, and not before these pass, each run from the release commit:
+**Readiness.** A release is declared ready by the lead developer, and not before the three steps of the release check pass ([G057 tree-bound readiness extension](DECISIONS.md#g057-tree-bound-readiness-extension-2026-12-03)). The checks are bound to the tree: a check passed on a tree holds for every commit of that tree, so the heavy checks run once, before the cut, and only what can differ runs again. Each step runs in clones inside a work folder outside the repository, which it gives with `--work`, never writes the repository, and adds its results to `evidence.json` in that folder: the commit and tree ids, the interpreter's fingerprint, each command line with its exit code and duration, and the SHA-256 of its log, kept in `logs/`. In Git Bash, from the framework repository:
 
-1. On the framework repository's `main`, in Git Bash, the continuity check and the full suite:
-
-   ```sh
-   python -B governance/tools/validate_continuity.py
-   python -B governance/tools/run_tests.py -s governance/tests -s governance/config -p 'test_*.py'
-   ```
-
-2. In two scratch folders outside the repository, the continuity check and the conformance folder, since these copies differ from `main` only in history and adoption details: a fresh export adopted as in [route B](#route-b-export-the-tracked-files) (export, `git init`, `git add -A`, `adopt.py`, the first commit), and a copy made the way "Use this template" makes one, the same tree as a single fresh commit:
+1. **Before the cut, on main's tip:**
 
    ```sh
-   git clone --no-local --branch main <comitas-repository> <copy>
-   cd <copy>
-   git checkout --orphan fresh
-   git commit -m 'Initial commit'
-   git branch -M main
+   python -B governance/tools/release_check.py base --work '<new folder outside the repository>'
    ```
 
-   In each copy, confirm the history test fails before initialization, complete
-   [Commit history](PROJECT-GOVERNANCE.md#commit-history) setup, then run the explicit history check below.
+   It runs continuity and the full suite (the policy's `python-regressions` command) in a clone of `main`, and on Windows continuity once from Windows PowerShell, where `git` is Git for Windows' launcher rather than the git of Git Bash. It makes the fresh export adopted as in [route B](#route-b-export-the-tracked-files) and the copy that "Use this template" makes (the same tree as a single fresh commit), and in each confirms that the history test fails before [Commit history](PROJECT-GOVERNANCE.md#commit-history) is initialized, initializes it, and runs continuity, the conformance folder and the history test. Then it upgrades a synthetic adopter from the prior release (the latest tag before the commit, or `--prior <tag>`) as in [phase 6](#6-upgrade): a project with its own profiles, an impact invariant with project commands, a runtime filter row with a recorded runtime checkpoint, and an old commit with an unregistered Subclass and its declared history exception. Before and after the upgrade it runs continuity, the conformance folder, the history test, the readiness commands that each present extension declares in its manifest ([the extension layer](extensions/README.md)) and the selection of a runtime and a tooling path; after the upgrade it also prepares, validate-only, a tooling change and a runtime change in a mission of the adopter and abandons them. Results at the prior release are reported and do not gate: they describe the prior release. When the changelog has a Migration note newer than the prior release, the step stops and lists the notes until their steps are given as a Python script with `--migration '<script>'`, which runs in the adopter after `governance/` is replaced. It takes about forty minutes on a 16-core machine. A failure is fixed by a governed change and `base` runs again on the new tip, in a new work folder.
 
-   In each of the two, run:
+2. **On the cut's preview, before the go:**
 
    ```sh
-   python -B governance/tools/validate_continuity.py
-   python -B governance/tools/run_tests.py -s governance/config -p 'test_*.py'
-   python -B governance/tools/run_tests.py -s governance/tests -p 'test_commit_history_conformance.py'
+   python -B governance/tools/release_check.py delta --work '<the same folder>' --parent '<preview parent>' --tree '<preview tree>' --message '<the cut message file>'
    ```
 
-3. Any scenario the release calls for, such as a case of an adopting project that a fix addresses, passes in the export.
-4. The full output of each run is kept until the release is declared, so that a failure can be diagnosed.
+   It asks the checkpoint selector of the new tree which checks the paths changed since the base tree select, and runs exactly those on a stand-in commit with the preview's parent, tree and message, made in a clone. For a cut, which changes VERSION and the changelog, that is continuity and the conformance and continuity tests, about five minutes; the rest of the base evidence carries. When any changed path is of class tooling or runtime, nothing carries and the step refuses: run `base` again. A new preview, such as a reworded changelog, takes `delta` again, never `base`.
 
-When every run has passed, the lead developer declares the release ready and the tag is created. A failure is fixed by a governed change, and the runs start over from the new release commit.
+3. **After the cut has landed:**
+
+   ```sh
+   python -B governance/tools/release_check.py landed --work '<the same folder>'
+   ```
+
+   It refuses unless the release commit on `main` has the parent, tree and message of a passed delta, then runs, from a clone at that commit, what reads the real commit: continuity, the conformance folder (some of its tests read the commit's hash) and the history test (the cut's own trailers). The full suite does not run again: the tree is the one it passed on.
+
+`delta` and `landed` refuse an interpreter other than the one `base` ran on. Any scenario the release calls for, such as a case of an adopting project that a fix addresses, also passes in the export before the declaration. The work folder is kept until the release is declared, so that a failure can be diagnosed. When every step has passed, the lead developer declares the release ready and the tag is created; the lead developer then pushes `main` and the tag together, so a cut that is not declared is never public. The tool decides nothing: it reports PASS or FAIL for each check and overall.

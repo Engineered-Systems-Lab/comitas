@@ -294,6 +294,16 @@
       "-p",
       "test_run_tests.py",
       "-v"
+    ],
+    "release-check-tests": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests",
+      "-p",
+      "test_release_check.py",
+      "-v"
     ]
   },
   "commit_metadata_required": true,

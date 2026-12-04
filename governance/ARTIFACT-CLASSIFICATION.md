@@ -184,6 +184,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tests/support/test_fake_git.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
 | `governance/tests/support/test_link_retarget.py` | tooling | tooling | - | - | link-retarget | checkpoint | - | medium |
 | `governance/tests/support/test_local_state.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
+| `governance/tests/support/test_release_check.py` | tooling | tooling | - | - | release-check | - | - | - |
 | `governance/tests/support/test_repo_paths.py` | tooling | tooling | - | - | - | checkpoint | - | - |
 | `governance/tests/support/test_run_tests.py` | tooling | tooling | - | - | test-runner | checkpoint | - | medium |
 | `governance/tests/support/test_runtime_guard.py` | tooling | tooling | - | - | governance-runtime | - | - | medium |
@@ -216,6 +217,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tools/lifecycle/preview_record.py` | tooling | tooling | - | - | early-approval, jobs | checkpoint | - | medium |
 | `governance/tools/lifecycle/review_render.py` | tooling | tooling | - | - | review | checkpoint | - | medium |
 | `governance/tools/local_jobs.py` | tooling | tooling | - | - | conformance, jobs | - | - | - |
+| `governance/tools/release_check.py` | tooling | tooling | - | - | release-check | - | - | - |
 | `governance/tools/repo_paths.py` | tooling | tooling | - | - | - | checkpoint | - | - |
 | `governance/tools/review_step.py` | tooling | tooling | - | - | conformance, jobs | - | - | - |
 | `governance/tools/run_tests.py` | tooling | tooling | - | - | test-runner | checkpoint | - | medium |
@@ -226,6 +228,8 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tools/support/link_retarget.py` | tooling | tooling | - | - | link-retarget | checkpoint | - | medium |
 | `governance/tools/support/local_state.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
 | `governance/tools/support/mission_layout.py` | tooling | tooling | - | - | worktrees | checkpoint | - | medium |
+| `governance/tools/support/populated_adopter.py` | tooling | tooling | - | - | release-check | - | - | - |
+| `governance/tools/support/release_check.py` | tooling | tooling | - | - | release-check | - | - | - |
 | `governance/tools/support/timing_record.py` | tooling | tooling | - | - | timings | checkpoint | - | - |
 | `governance/tools/timing_record.py` | tooling | tooling | - | - | timings | checkpoint | - | - |
 | `governance/tools/validate_continuity.py` | tooling | tooling | - | - | continuity | - | - | medium |

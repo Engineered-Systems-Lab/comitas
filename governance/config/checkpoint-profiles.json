@@ -312,6 +312,14 @@
         "requires": [
           "conformance"
         ]
+      },
+      "release-check": {
+        "groups": [
+          "release-check-tests"
+        ],
+        "requires": [
+          "conformance"
+        ]
       }
     },
     "symbol_maps": {

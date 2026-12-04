@@ -25,6 +25,22 @@
   "prose": [
     "Mission Control"
   ],
+  "readiness": [
+    [
+      "{python}",
+      "-B",
+      "governance/extensions/mission_control/generate.py",
+      "full",
+      "--repo",
+      ".",
+      "--revision",
+      "{revision}",
+      "--inventory",
+      "governance/extensions/mission_control/inputs.json",
+      "--output",
+      "{output}"
+    ]
+  ],
   "group": {
     "label": "Mission Control",
     "paths": [
