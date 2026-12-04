@@ -39,6 +39,11 @@ To see how any path resolves, run `python -B governance/tools/show_classificatio
 
 A deleted file keeps its Class and Subclass here so that old commits that touched it still classify the same way when their class and subclass are reconstructed from their paths. A transaction that deletes a tracked file, or renames it away, also moves its row here, and the tool then scopes the deleted path by the row it had at HEAD. That is the only time a transaction consults these rows, and only when four things hold: the file is absent from the working tree, the working table has no live row covering the path, a Historical row names it with the same Class the HEAD row gave it, and the HEAD table resolves the path to a live row that is not `blocked` and has no Boundary. The deletion then validates by the HEAD row's profile and invariants, so moving a path to another place never lowers what a change to it needed, and its sealed view takes the approval sensitivity of that HEAD row, so deleting a `high` file is `high` and deleting a low one is low. A live file, a path with no row anywhere, a path whose Historical Class differs from its HEAD row, a path whose HEAD row was blocked or on the runtime or frozen boundary, and any malformed Historical row stay blocked like any unknown path. The rules are those of the live table, with exact-file paths only, sorted by ASCII ordinal Path with no duplicates, and no path may also have a live row. Continuity requires every historical path to be absent.
 
+| Path | Class | Subclass |
+| --- | --- | --- |
+| `governance/tests/support/test_entry_points.py` | tooling | checkpoint |
+| `governance/tests/support/test_repo_paths.py` | tooling | checkpoint |
+
 ## Approval-sensitive paths
 
 The column grades what the early conditional approval may carry. `medium` marks the checkpoint profiles, the classification table and its golden file, the review renderer, the continuity checker, the tests that pin them and the documents that carry the approval, worktree and delegation rules. `high` marks the approval machinery itself and the protected project configuration: `governance/tools/lifecycle/early_approval.py`, `governance/tools/lifecycle/approval_words.py` with its launcher `governance/tools/approval_words.py`, the five files of the checkpoint driver (`governance/tools/checkpoint.py` and its four components `governance/tools/lifecycle/checkpoint_state.py`, `governance/tools/lifecycle/checkpoint_selection.py`, `governance/tools/lifecycle/checkpoint_evidence.py` and `governance/tools/lifecycle/checkpoint_lifecycle.py`), the lifecycle guard (its launcher `governance/tools/worktree.py` and `governance/tools/worktrees/guard.py`, `governance/tools/worktrees/worktree_carry.py` and `governance/tools/worktrees/worktree_support.py`), the runtime guard `governance/tools/runtime_guard.py` that every launcher enters first and that fingerprints the interpreter a transaction began with, the `__init__.py` of the `lifecycle` and `worktrees` packages and the two above them (`governance/__init__.py`, `governance/tools/__init__.py`), and `governance/config/checkpoint-policy.json`, and the project's classification table, golden pin, policy, profiles, feature switches, citation, commit-history, commit-workers and devlog settings, frozen manifest, reconstruction contract and selector expectations. The `project-governance/` fallback remains `high`; explicit framework-owned rows grade its constraints and decisions `medium`, its explanatory rationale and the optional extension's input and port settings `-`. A project cannot classify any path in its own protected folder. These per-role rows supersede the blanket-high claims of G045/G050 ([G026 extension](DECISIONS.md#g026-project-artifact-classification-extension-2026-10-25)). `DECISIONS.md` counts as a whole file, because the table cannot mark a section. The reach in the feature file decides what is eligible: at reach `low` a manifest is eligible only when every path resolves to an explicit hyphen; at reach `medium` every path is a hyphen or `medium`; a `high` path is never eligible whatever the reach. A cell the parser does not know, an empty cell without a parent value, a missing column, an unreadable table or a path with no row counts as `high`. A new path needs its row in the transaction that adds it, which edits this table, which is itself marked, so adding a row never reaches the early approval. The [golden file](config/artifact-classification-golden.json) pins the marks of the sensitive rows, so lowering a mark needs a governance edit and a tooling edit in one sealed transaction.
@@ -90,20 +95,26 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/__init__.py` | tooling | tooling | - | - | - | - | - | high |
 | `governance/config/append-lists.json` | tooling | tooling | - | - | worktrees | checkpoint | - | high |
 | `governance/config/artifact-classification-golden.json` | tooling | tooling | - | - | classification | checkpoint | - | medium |
-| `governance/config/checkpoint-policy.json` | tooling | tooling | - | - | selector | checkpoint | - | high |
-| `governance/config/checkpoint-profiles.json` | tooling | tooling | - | - | selector | checkpoint | - | medium |
+| `governance/config/checkpoint-policy.json` | tooling | tooling | - | - | extension-removal, selector | checkpoint | - | high |
+| `governance/config/checkpoint-profiles.json` | tooling | tooling | - | - | extension-removal, selector | checkpoint | - | medium |
+| `governance/config/conformance/README.md` | governance | governance | - | - | conformance, guidance | - | - | - |
 | `governance/config/conformance/__init__.py` | tooling | tooling | - | - | - | - | - | medium |
+| `governance/config/conformance/extension_removal.py` | tooling | tooling | - | - | extension-removal | - | - | - |
 | `governance/config/conformance/test_agent_pointer.py` | tooling | tooling | - | - | - | - | - | - |
 | `governance/config/conformance/test_artifact_classification.py` | tooling | tooling | - | - | classification | checkpoint | - | medium |
+| `governance/config/conformance/test_check_coverage.py` | tooling | tooling | - | - | selector | checkpoint | - | medium |
 | `governance/config/conformance/test_checkpoint_scope.py` | tooling | tooling | - | - | selector | - | - | medium |
 | `governance/config/conformance/test_cited_commits.py` | tooling | tooling | - | - | - | - | - | - |
 | `governance/config/conformance/test_continuity.py` | tooling | tooling | - | - | continuity | - | - | medium |
 | `governance/config/conformance/test_decision_prefix.py` | tooling | tooling | - | - | - | - | - | - |
-| `governance/config/conformance/test_extension_removal.py` | tooling | tooling | - | - | - | - | - | - |
+| `governance/config/conformance/test_entry_points.py` | tooling | tooling | - | - | conformance | checkpoint | - | - |
+| `governance/config/conformance/test_extension_removal.py` | tooling | tooling | - | - | extension-removal | - | - | - |
+| `governance/config/conformance/test_extension_removal_areas.py` | tooling | tooling | - | - | extension-removal | - | - | - |
 | `governance/config/conformance/test_go_asked_alone.py` | tooling | tooling | - | - | - | - | - | - |
 | `governance/config/conformance/test_license_notice.py` | tooling | tooling | - | - | conformance | - | - | - |
 | `governance/config/conformance/test_project_governance.py` | tooling | tooling | - | - | conformance | - | - | - |
 | `governance/config/conformance/test_project_lifecycle.py` | tooling | tooling | - | - | - | - | - | - |
+| `governance/config/conformance/test_repo_paths.py` | tooling | tooling | - | - | conformance | checkpoint | - | - |
 | `governance/config/conformance/test_runtime_guard_commands.py` | tooling | tooling | - | - | governance-runtime | - | - | - |
 | `governance/config/conformance/test_script_modes.py` | tooling | tooling | - | - | - | - | - | - |
 | `governance/config/conformance/test_selector_expectations.py` | tooling | tooling | - | - | selector | - | - | - |
@@ -111,7 +122,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/extensions/README.md` | governance | governance | - | - | conformance, guidance | - | yes | - |
 | `governance/extensions/diff_viewer/` | governance | blocked | - | - | - | diff-viewer | - | - |
 | `governance/extensions/diff_viewer/README.md` | tooling | tooling | - | - | diff-viewer | diff-viewer | - | - |
-| `governance/extensions/diff_viewer/extension.json` | tooling | tooling | - | - | diff-viewer | diff-viewer | - | - |
+| `governance/extensions/diff_viewer/extension.json` | tooling | tooling | - | - | diff-viewer, extension-removal | diff-viewer | - | - |
 | `governance/extensions/diff_viewer/render.py` | tooling | tooling | - | - | diff-viewer | diff-viewer | - | - |
 | `governance/extensions/mission_control/` | governance | blocked | - | - | - | mission-control | - | - |
 | `governance/extensions/mission_control/*.json` | tooling | tooling | - | - | mission-control-generator | mission-control | - | - |
@@ -121,7 +132,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/extensions/mission_control/README.md` | tooling | tooling |  |  | mission-control-generator |  |  |  |
 | `governance/extensions/mission_control/data_launcher.py` | tooling | tooling | - | - | mission-control-generator | mission-control | - | - |
 | `governance/extensions/mission_control/declared_inputs.py` | tooling | tooling |  |  | mission-control-generator |  |  |  |
-| `governance/extensions/mission_control/extension.json` | tooling | tooling |  |  | mission-control-generator |  |  |  |
+| `governance/extensions/mission_control/extension.json` | tooling | tooling |  |  | extension-removal, mission-control-generator |  |  |  |
 | `governance/extensions/mission_control/generate.py` | tooling | tooling |  |  | mission-control-generator |  |  |  |
 | `governance/extensions/mission_control/inputs.json` | tooling | tooling |  |  | mission-control-generator |  |  |  |
 | `governance/extensions/mission_control/mission-control-data.sh` | tooling | tooling | - | - | mission-control-generator | - | - | - |
@@ -132,9 +143,10 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/extensions/mission_control/ui/index.html` | tooling | tooling |  |  | mission-control-ui |  |  |  |
 | `governance/extensions/mission_control/ui/serve.py` | tooling | tooling |  |  | mission-control-ui |  |  |  |
 | `governance/extensions/mission_control/ui/style.css` | tooling | tooling |  |  | mission-control-ui |  |  |  |
-| `governance/extensions/remove_extension.py` | tooling | tooling | - | - | - | - | - | - |
+| `governance/extensions/remove_extension.py` | tooling | tooling | - | - | extension-layer, extension-removal | - | - | - |
 | `governance/scripts/*.sh` | tooling | tooling | - | - | - | - | - | - |
 | `governance/scripts/claims.sh` | tooling | tooling | - | - | - | checkpoint | - | - |
+| `governance/tests/README.md` | governance | governance | - | - | conformance, guidance | - | - | - |
 | `governance/tests/__init__.py` | tooling | tooling | - | - | - | - | - | medium |
 | `governance/tests/continuity/__init__.py` | tooling | tooling | - | - | - | - | - | medium |
 | `governance/tests/continuity/test_artifact_classification.py` | tooling | tooling | - | - | classification | checkpoint | - | medium |
@@ -159,8 +171,8 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tests/extensions/mission_control/test_generate.py` | tooling | tooling | - | - | mission-control-generator | mission-control | - | - |
 | `governance/tests/extensions/mission_control/test_generate_scope.py` | tooling | tooling | - | - | mission-control-generator | mission-control | - | - |
 | `governance/tests/extensions/mission_control/test_serve.py` | tooling | tooling | - | - | mission-control-ui | mission-control | - | - |
-| `governance/tests/extensions/test_remove_extension.py` | tooling | tooling | - | - | - | - | - | - |
-| `governance/tests/fake_git.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
+| `governance/tests/extensions/test_remove_extension.py` | tooling | tooling | - | - | extension-layer, extension-removal | - | - | - |
+| `governance/tests/fake_git.py` | tooling | tooling | - | - | support-helpers, whole-suite | checkpoint | - | medium |
 | `governance/tests/lifecycle/__init__.py` | tooling | tooling | - | - | - | - | - | medium |
 | `governance/tests/lifecycle/checkpoint_fixtures.py` | tooling | tooling | - | - | checkpoint-fixtures | - | - | medium |
 | `governance/tests/lifecycle/test_approval_words.py` | tooling | tooling | - | - | approval-words | checkpoint | - | medium |
@@ -180,12 +192,10 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tests/lifecycle/test_review_render.py` | tooling | tooling | - | - | review | checkpoint | - | medium |
 | `governance/tests/run_tests.py` | tooling | tooling | - | - | test-runner | checkpoint | - | medium |
 | `governance/tests/support/__init__.py` | tooling | tooling | - | - | - | - | - | medium |
-| `governance/tests/support/test_entry_points.py` | tooling | tooling | - | - | - | checkpoint | - | - |
-| `governance/tests/support/test_fake_git.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
+| `governance/tests/support/test_fake_git.py` | tooling | tooling | - | - | support-helpers | checkpoint | - | medium |
 | `governance/tests/support/test_link_retarget.py` | tooling | tooling | - | - | link-retarget | checkpoint | - | medium |
-| `governance/tests/support/test_local_state.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
+| `governance/tests/support/test_local_state.py` | tooling | tooling | - | - | support-helpers | checkpoint | - | medium |
 | `governance/tests/support/test_release_check.py` | tooling | tooling | - | - | release-check | - | - | - |
-| `governance/tests/support/test_repo_paths.py` | tooling | tooling | - | - | - | checkpoint | - | - |
 | `governance/tests/support/test_run_tests.py` | tooling | tooling | - | - | test-runner | checkpoint | - | medium |
 | `governance/tests/support/test_runtime_guard.py` | tooling | tooling | - | - | governance-runtime | - | - | medium |
 | `governance/tests/support/test_runtime_guard_adoption.py` | tooling | tooling | - | - | governance-runtime | - | - | - |
@@ -218,7 +228,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tools/lifecycle/review_render.py` | tooling | tooling | - | - | review | checkpoint | - | medium |
 | `governance/tools/local_jobs.py` | tooling | tooling | - | - | conformance, jobs | - | - | - |
 | `governance/tools/release_check.py` | tooling | tooling | - | - | release-check | - | - | - |
-| `governance/tools/repo_paths.py` | tooling | tooling | - | - | - | checkpoint | - | - |
+| `governance/tools/repo_paths.py` | tooling | tooling | - | - | support-helpers, whole-suite | checkpoint | - | - |
 | `governance/tools/review_step.py` | tooling | tooling | - | - | conformance, jobs | - | - | - |
 | `governance/tools/run_tests.py` | tooling | tooling | - | - | test-runner | checkpoint | - | medium |
 | `governance/tools/runtime_guard.py` | tooling | tooling | - | - | governance-runtime | - | - | high |
@@ -226,7 +236,7 @@ Editing a row is a governance change. It validates with continuity, the classifi
 | `governance/tools/support/` | tooling | tooling | - | - | - | - | - | medium |
 | `governance/tools/support/adoption.py` | tooling | tooling | - | - | governance-runtime | - | - | - |
 | `governance/tools/support/link_retarget.py` | tooling | tooling | - | - | link-retarget | checkpoint | - | medium |
-| `governance/tools/support/local_state.py` | tooling | tooling | - | - | - | checkpoint | - | medium |
+| `governance/tools/support/local_state.py` | tooling | tooling | - | - | support-helpers, whole-suite | checkpoint | - | medium |
 | `governance/tools/support/mission_layout.py` | tooling | tooling | - | - | worktrees | checkpoint | - | medium |
 | `governance/tools/support/populated_adopter.py` | tooling | tooling | - | - | release-check | - | - | - |
 | `governance/tools/support/release_check.py` | tooling | tooling | - | - | release-check | - | - | - |

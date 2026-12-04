@@ -415,6 +415,7 @@
       "boundary": [],
       "bound": false,
       "invariants": [
+        "extension-removal",
         "selector"
       ],
       "subclass": [
@@ -430,6 +431,7 @@
       "boundary": [],
       "bound": false,
       "invariants": [
+        "extension-removal",
         "selector"
       ],
       "subclass": [
@@ -438,6 +440,20 @@
       "reachable": false,
       "why": "profiles, invariants and the symbol map that derive the check list",
       "approval_sensitivity": "medium"
+    },
+    "governance/config/conformance/README.md": {
+      "class": "governance",
+      "profile": "governance",
+      "boundary": [],
+      "bound": false,
+      "invariants": [
+        "conformance",
+        "guidance"
+      ],
+      "subclass": [],
+      "reachable": false,
+      "why": "says what belongs in the conformance folder and links to the test layout rule",
+      "approval_sensitivity": "low"
     },
     "governance/config/conformance/__init__.py": {
       "class": "tooling",
@@ -497,6 +513,20 @@
       "refused": true,
       "boundary": [],
       "why": "unknown governance documents fail closed"
+    },
+    "governance/tests/README.md": {
+      "class": "governance",
+      "profile": "governance",
+      "boundary": [],
+      "bound": false,
+      "invariants": [
+        "conformance",
+        "guidance"
+      ],
+      "subclass": [],
+      "reachable": false,
+      "why": "says what belongs in the tool tests folder and links to the test layout rule",
+      "approval_sensitivity": "low"
     },
     "governance/tests/__init__.py": {
       "class": "tooling",

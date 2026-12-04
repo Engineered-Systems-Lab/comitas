@@ -124,6 +124,98 @@ def replaceable_checks(name, profile):
     if name in NARROW_PROFILES:
         return REPLACEABLE
     return frozenset(profile.get('narrowable', []))
+
+
+TEST_RUNNER = TOOLS + '/run_tests.py'
+RUNNER_HEAD = ['{python}', '-B', TEST_RUNNER]
+
+
+def runs_test_runner(argv):
+    """True when the command is a run of the test runner itself, not one that only passes its path to another program."""
+    return isinstance(argv, list) and argv[:len(RUNNER_HEAD)] == RUNNER_HEAD
+
+
+def runner_checks(policy):
+    """The policy commands that are runs of the test runner: the only checks a cover may name."""
+    return {name for name, argv in policy['commands'].items() if runs_test_runner(argv)}
+
+
+def covers_of(policy):
+    """The policy's `covers`: {broad check: [checks whose tests it runs]}, checked; empty when the policy declares none.
+
+    A declaration, not a derivation: a conformance test proves each cover of the shipped policy by discovering the tests
+    of both commands. Every name is a run of the test runner, a check never covers itself and the map has no cycle."""
+    covers = policy.get('covers', {})
+    require(isinstance(covers, dict) and all(isinstance(by, str) and isinstance(ids, list) and
+                                             all(isinstance(i, str) for i in ids) for by, ids in covers.items()),
+            'covers must map a check to a list of checks')
+    runners = runner_checks(policy)
+    for by, ids in covers.items():
+        unknown = sorted(({by} | set(ids)) - set(policy['commands']))
+        require(not unknown, 'covers names a check the policy does not hold: ' + ', '.join(unknown))
+        other = sorted(({by} | set(ids)) - runners)
+        require(not other, 'covers names a check that is not a run of the test runner: ' + ', '.join(other))
+        require(by not in ids, 'A check cannot cover itself: ' + by)
+    state = {}
+
+    def visit(name):
+        require(state.get(name) != 'open', 'covers has a cycle through ' + name)
+        if state.get(name) is None:
+            state[name] = 'open'
+            for item in covers.get(name, []):
+                visit(item)
+            state[name] = 'done'
+    for name in covers:
+        visit(name)
+    return covers
+
+
+def committed_covers(policy, head):
+    """The covers that apply to a candidate whose policy is `policy`: those of `head`, the policy committed at HEAD, kept
+    only where both checks have the same command in both policies; none when HEAD's policy cannot be read.
+
+    HEAD's declaration was proved by the conformance test when it landed. A candidate's own declaration is checked for its
+    shape but applies only once it is committed, so a false cover can never drop the check that would prove it false."""
+    covers_of(policy)
+    if head is None:
+        return {}
+    try:
+        declared = covers_of(head)
+    except (ValueError, KeyError, TypeError):
+        return {}
+    same = {name for name, argv in policy['commands'].items() if head.get('commands', {}).get(name) == argv}
+    kept = {by: [name for name in ids if name in same] for by, ids in declared.items() if by in same}
+    return {by: ids for by, ids in kept.items() if ids}
+
+
+def uncoverable(policy, profiles):
+    """The checks no cover drops: the required checks and every runtime gate that a profile declares, whichever paths a
+    change holds (a cover names only runs of the test runner, so no other check is coverable either)."""
+    gates = {gate for profile in profiles['profiles'].values() for gate in profile.get('runtime_checks', [])}
+    return set(policy['required_checks']) | gates
+
+
+def covered_by(covers, name):
+    """Every check that `name` covers, directly or through a check it covers."""
+    seen, pending = set(), list(covers.get(name, []))
+    while pending:
+        item = pending.pop()
+        if item not in seen:
+            seen.add(item)
+            pending.extend(covers.get(item, []))
+    return seen
+
+
+def covered_checks(selected, covers, fixed=()):
+    """{covered check: the selected check that runs its tests}, among the `selected` check ids, by `covers` (see
+    `committed_covers`).
+
+    A check in `fixed` (see `uncoverable`) is never covered. The check named as covering is one that itself runs, which
+    always exists because the declaration has no cycle."""
+    chosen = set(selected)
+    covered = {name for name in chosen if name not in fixed and any(name in covered_by(covers, by) for by in chosen)}
+    return {name: next(by for by in sorted(chosen - covered) if name in covered_by(covers, by))
+            for name in selected if name in covered}
 COLUMNS = ('Path', 'Class', 'Profile', 'Boundary', 'Bound', 'Invariants', 'Subclass', 'Reachable', 'Approval-sensitivity')
 HEADER = '| ' + ' | '.join(COLUMNS) + ' |'
 # Paths that no longer exist. They reconstruct the class and subclass of old commits, and a tracked deletion

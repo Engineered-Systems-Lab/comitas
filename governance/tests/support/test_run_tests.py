@@ -174,6 +174,29 @@ class RunTestsTest(unittest.TestCase):
         # One folder alone finds only its own tests.
         self.assertEqual(self.outcome(self.run_runner('second')[1])[0], '2')
 
+    def test_an_excluded_module_is_left_out_in_both_modes_and_only_by_its_own_command(self):
+        self.make('parallel_tests = false\n', synth={'test_alpha.py': ALPHA, 'test_beta.py': BETA},
+                  second={'test_gamma.py': BETA})
+        for starts in ('synth', ['synth', 'second']):  # one folder takes unittest's own route without an exclusion
+            with self.subTest(starts=starts):
+                code, output = self.run_runner(starts, '--exclude', 'test_alp*.py')
+                self.assertEqual(code, 0, output)
+                self.assertNotIn('test_alpha', output)
+                self.assertEqual(self.outcome(output)[0], '2' if starts == 'synth' else '4')
+        self.git('rm', '-q', '--cached', FEATURES)
+        (self.repo / FEATURES).write_text('parallel_tests = true\n', newline='\n')
+        self.git('add', FEATURES)
+        self.git('commit', '-m', 'Switch on')
+        code, output = self.run_runner(['synth', 'second'], '--exclude', 'test_alpha.py', '--exclude', 'test_gamma.py')
+        self.assertEqual(code, 0, output)
+        self.assertNotIn('module test_alpha', output)
+        self.assertNotIn('module test_gamma', output)
+        self.assertEqual(self.outcome(output)[0], '2')
+        # A command without the option still discovers every module.
+        self.assertEqual(self.outcome(self.run_runner(['synth', 'second'])[1])[0], '10')
+        # Excluding every module leaves nothing to run, which is a failure, as finding none is.
+        self.assertNotEqual(self.run_runner('second', '--exclude', 'test_*.py')[0], 0)
+
     def test_the_worker_cap_is_respected(self):
         self.make('parallel_tests = true\ntest_workers = 2\n', synth={'test_alpha.py': ALPHA, 'test_beta.py': BETA})
         code, output = self.run_runner('synth')

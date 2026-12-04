@@ -52,6 +52,8 @@
             "governance/config",
             "-p",
             "test_*.py",
+            "--exclude",
+            "test_extension_removal_areas.py",
             "-v"
           ]
         }
@@ -95,6 +97,8 @@
             "governance/config",
             "-p",
             "test_*.py",
+            "--exclude",
+            "test_extension_removal_areas.py",
             "-v"
           ]
         }
@@ -235,7 +239,8 @@
       "classification": {
         "groups": [
           "classification-tests",
-          "checkpoint-selector"
+          "checkpoint-selector",
+          "checkpoint-overlay"
         ],
         "requires": [
           "conformance"
@@ -276,7 +281,8 @@
       },
       "jobs": {
         "groups": [
-          "jobs-tests"
+          "jobs-tests",
+          "review-step-tests"
         ]
       },
       "approval-words": {
@@ -316,6 +322,38 @@
       "release-check": {
         "groups": [
           "release-check-tests"
+        ],
+        "requires": [
+          "conformance"
+        ]
+      },
+      "extension-removal": {
+        "groups": [
+          "extension-removal"
+        ],
+        "requires": [
+          "conformance"
+        ]
+      },
+      "extension-layer": {
+        "groups": [
+          "extension-layer-tests"
+        ],
+        "requires": [
+          "conformance"
+        ]
+      },
+      "support-helpers": {
+        "groups": [
+          "support-helper-tests"
+        ],
+        "requires": [
+          "conformance"
+        ]
+      },
+      "whole-suite": {
+        "groups": [
+          "python-regressions"
         ],
         "requires": [
           "conformance"
@@ -498,12 +536,14 @@
         "Selection.attach_classification": [
           "selector",
           "classification",
-          "link-retarget"
+          "link-retarget",
+          "early-approval"
         ],
         "Selection.derive_selection": [
           "selector",
           "reconcile",
-          "runtime-overlay"
+          "runtime-overlay",
+          "early-approval"
         ],
         "Selection.assert_selection_current": [
           "selector",
@@ -514,7 +554,8 @@
         ],
         "Selection.table": [
           "selector",
-          "classification"
+          "classification",
+          "early-approval"
         ],
         "Selection.bound_paths": [
           "checkpoint-integrity",
@@ -540,21 +581,28 @@
           "early-approval"
         ],
         "Selection.committed_table": [
-          "selector"
+          "selector",
+          "early-approval"
+        ],
+        "Selection.committed_policy": [
+          "selector",
+          "evidence"
         ],
         "Selection.link_retargets": [
           "selector",
           "link-retarget"
         ],
         "Selection.in_runtime": [
-          "selector"
+          "selector",
+          "early-approval"
         ],
         "Selection.changed_symbols": [
           "selector"
         ],
         "Selection.select_impact": [
           "selector",
-          "link-retarget"
+          "link-retarget",
+          "evidence"
         ],
         "Selection.check_commands": [
           "selector",

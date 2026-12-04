@@ -237,6 +237,13 @@ class Selection:
         except (ValueError, UnicodeError, KeyError, TypeError):  # KeyError, TypeError: profiles of the wrong shape
             return None
 
+    def committed_policy(self):
+        """The checkpoint policy as committed at HEAD (the framework's plus the project's), or None when it cannot be read."""
+        try:
+            return artifact_classification.policy_from(self.head_text)
+        except (ValueError, UnicodeError, KeyError, TypeError):
+            return None
+
     def link_retargets(self, manifest, policy, table):
         """Manifest documents whose edit only retargets links as the policy's moves imply: {path: changes}."""
         documents, moves = link_retarget.settings(policy, table)
@@ -368,8 +375,16 @@ class Selection:
             details[path] = {'mode': 'broad' if fallback else 'mapped',
                              'invariants': sorted(affected), 'groups': sorted(groups),
                              'symbols': symbols}
-        selected = dict(profile, checks=list(checks.values()), impact=details,
-                        broad_checks=profile['checks'])
+        # A selected check whose tests another selected check runs is covered, as the policy committed at HEAD declares: it
+        # does not run, and the selection names the check that runs its tests. Required checks and runtime gates are never
+        # covered, and a cover the candidate adds or whose commands it changes applies only once committed.
+        covers = artifact_classification.committed_covers(policy, self.committed_policy())
+        fixed = artifact_classification.uncoverable(policy, profiles) | set(profile.get('runtime_checks', []))
+        covered = artifact_classification.covered_checks(list(checks), covers, fixed)
+        selected = dict(profile, checks=[check for name, check in checks.items() if name not in covered],
+                        impact=details, broad_checks=profile['checks'])
+        if covered:
+            selected['covered'] = covered
         self.check_commands(selected, policy, False)
         return selected
 

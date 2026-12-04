@@ -148,7 +148,11 @@ class Evidence:
         record, cfg = found
         subjects = ['check:staged-whitespace'] + ['check:' + c['id'] for c in profile['checks']]
         result = timing_record.estimate(record.entries(), subjects, timing_record.machine(), cfg)
-        return dict(result, profile=name, paths=len(manifest), summary=timing_record.describe(result))
+        summary = timing_record.describe(result)
+        covered = profile.get('covered', {})
+        if covered:
+            summary += ' Covered, not run: ' + ', '.join(name + ' by ' + by for name, by in covered.items()) + '.'
+        return dict(result, profile=name, paths=len(manifest), covered=covered, summary=summary)
 
     def validate_packet(self, packet, seal):
         self.assert_prepared(packet)
@@ -168,8 +172,11 @@ class Evidence:
         packet['evidence'].append(dict(whitespace, id='staged-whitespace'))
         timed = [('staged-whitespace', whitespace.get('duration_seconds'), whitespace.get('exit_code') == 0)]
         self.save(packet)
+        # A check that stands for a covered check runs fresh, as the covered check would have: a cover changes how often a
+        # test runs, never whether it runs on reused evidence.
+        standing = set(packet['profile_data'].get('covered', {}).values())
         for check in checks:
-            if not self.replayable(check):
+            if not self.replayable(check) or check['id'] in standing:
                 result = self.checks([check])[0]
                 timed.append((check['id'], result.get('duration_seconds'), result.get('exit_code') == 0))
                 packet['evidence'].append(result)

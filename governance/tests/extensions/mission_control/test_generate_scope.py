@@ -4,6 +4,7 @@ These cases read the real table, policy and profiles. They moved here from the c
 extension: the core's own tests no longer do, and they go with the extension when it is removed."""
 import json
 import unittest
+from unittest.mock import patch
 import checkpoint as c
 import repo_paths as rp
 
@@ -11,6 +12,9 @@ EXTENSION = 'governance/extensions/mission_control/'
 TESTS = 'governance/tests/extensions/mission_control/'
 
 
+# These tests pin the impact selection, so the covers committed at HEAD, which would drop a covered check from it, are
+# left out.
+@patch.object(c.Checkpoint, 'committed_policy', new=lambda self: None)
 class ExtensionScopeTest(unittest.TestCase):
     def setUp(self):
         self.policy = json.loads((rp.ROOT / c.POLICY).read_bytes())
@@ -39,11 +43,13 @@ class ExtensionScopeTest(unittest.TestCase):
                                                'README.md', '.gitignore')] + [TESTS + 'test_generate.py', TESTS + 'test_generate_scope.py']
         for path in paths:
             with self.subTest(path=path):
-                self.assertEqual(self.ids([path]), {'continuity', 'continuity-regressions', 'mission-control-generator'})
+                # An extension manifest also selects the extension removal test.
+                removal = {'extension-removal'} if path.endswith('extension.json') else set()
+                self.assertEqual(self.ids([path]), {'continuity', 'continuity-regressions', 'mission-control-generator'} | removal)
                 self.assertEqual(self.select([path])[1]['classification'][path], 'tooling')
         self.assertEqual(self.ids(paths + [c.POLICY, c.PROFILES]),
                          {'continuity', 'continuity-regressions', 'mission-control-generator', 'checkpoint-selector',
-                          'checkpoint-invariants', 'commit-metadata'})
+                          'checkpoint-invariants', 'commit-metadata', 'extension-removal'})
         # The generated datasets and the pinned selection are not committed, so no check verifies them.
         self.assertNotIn('mission-control-snapshots', self.policy['commands'])
         with self.assertRaises(ValueError):

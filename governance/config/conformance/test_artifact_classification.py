@@ -48,8 +48,17 @@ def real_table_with(rows=(), historical=()):
     merged = {line.split('`')[1]: line for line in lines[start:end] + list(rows)}
     text = chr(10).join(lines[:start] + [merged[k] for k in sorted(merged)] + lines[end:])
     if historical:
-        text = text.rstrip(chr(10)) + chr(10) * 2 + '## Historical paths table' + chr(10) * 2 + chr(10).join(
-            ['| Path | Class | Subclass |', '| --- | --- | --- |', *historical]) + chr(10)
+        lines = text.split(chr(10))
+        if ac.HISTORICAL_HEADER in lines:  # the real table keeps its own Historical paths rows: add to them, sorted
+            first = lines.index(ac.HISTORICAL_HEADER) + 2
+            last = first
+            while lines[last].startswith('|'):
+                last += 1
+            kept = {line.split('`')[1]: line for line in lines[first:last] + list(historical)}
+            text = chr(10).join(lines[:first] + [kept[k] for k in sorted(kept)] + lines[last:])
+        else:
+            text = text.rstrip(chr(10)) + chr(10) * 2 + '## Historical paths table' + chr(10) * 2 + chr(10).join(
+                ['| Path | Class | Subclass |', '| --- | --- | --- |', *historical]) + chr(10)
     return ac.parse_table(text, profiles)
 
 
@@ -111,7 +120,8 @@ class RealTableTest(unittest.TestCase):
         # Only the framework's own table is pinned: the Historical paths of the project's table are the project's, which
         # rule 8 requires it to extend whenever it deletes or renames a file.
         framework = ac.parse_table((ROOT / c.TABLE).read_text(encoding='ascii'), self.profiles)
-        self.assertEqual(set(framework.historical), set())
+        self.assertEqual(set(framework.historical), {'governance/tests/support/test_entry_points.py',
+                                                     'governance/tests/support/test_repo_paths.py'})
         self.assertLessEqual(set(framework.historical), set(self.table.historical))
 
     def test_a_project_historical_row_is_read_and_classifies_old_commits(self):
@@ -127,7 +137,8 @@ class RealTableTest(unittest.TestCase):
             (root / ac.PROJECT_TABLE).parent.mkdir(parents=True, exist_ok=True)
             (root / ac.PROJECT_TABLE).write_text(project, encoding='ascii', newline=chr(10))
             _, _, table = real_data(root)
-            self.assertEqual(set(table.historical), {'old/removed.sh'})
+            framework = ac.parse_table((ROOT / c.TABLE).read_text(encoding='ascii'), self.profiles).historical
+            self.assertEqual(set(table.historical), set(framework) | {'old/removed.sh'})
             self.assertEqual(table.classify('old/removed.sh'), ('tooling', []))
             self.assertIsNone(table.resolve('old/removed.sh'))
             self.assertEqual(table.resolve('notes.md').klass, 'record')
@@ -572,6 +583,10 @@ class ShowClassificationTest(unittest.TestCase):
         self.assertIn('| `devlog/*.md` |', out)
 
     def test_checks_explain_the_narrow_selection(self):
+        # The covers that apply are HEAD's; read the working policy as it will be once committed.
+        working = patch.object(sc, 'head_policy', return_value=ac.load_policy(ROOT))
+        working.start()
+        self.addCleanup(working.stop)
         record = self.show(rp.PROGRESS, checks=True)
         self.assertIn('from profile record-only: continuity', record)
         governance = self.show(rp.DECISIONS, checks=True)
@@ -585,25 +600,34 @@ class ShowClassificationTest(unittest.TestCase):
         self.assertIn('changed code symbols decide', symbols)
         blocked = self.show('devlog/evil.sh', checks=True)
         self.assertIn('blocked', blocked)
+        helper = self.show('governance/tools/repo_paths.py', checks=True)
+        self.assertIn('covered, not run: ', helper)
+        self.assertIn('continuity-regressions by python-regressions', helper)
+        self.assertIn('covered, not run: ', table_edit)
+        self.assertIn('classification-tests by continuity-regressions', table_edit)
+        self.assertNotIn('covered, not run', record)
 
     def test_checks_agree_with_the_selector_for_mapped_paths(self):
         policy, profiles, table = real_data()
         tool = object.__new__(c.Checkpoint)
         tool.root = ROOT
+        tool.committed_policy = lambda: policy  # the working covers, as once committed, on both sides
         for path in (rp.PROGRESS, rp.DECISIONS, rp.TABLE,
                      'governance/config/conformance/test_continuity.py', 'governance/tools/worktree.py', rp.DEVLOG_INDEX):
             with self.subTest(path=path):
                 # The path's own scope, whatever link-only retarget the policy admits for a document at the moment.
                 with patch.object(tool, 'link_retargets', return_value={}):
                     selected = {x['id'] for x in tool.select_profile([path], policy, profiles, 'auto')[1]['checks']}
-                lines = sc.explain_checks(table.resolve(path), policy, profiles)
+                lines = sc.explain_checks(table.resolve(path), policy, profiles, policy)
                 text = ' '.join(lines)
-                explained = set()
+                explained, covered = set(), set()
                 for line in lines:
                     if ': ' in line and ('from profile' in line or 'from invariants' in line):
                         explained.update(t.strip() for t in line.split(': ', 1)[1].split(',')
                                          if t.strip() not in ('none', 'nothing more', ''))
-                self.assertEqual(explained, selected, text)
+                    if 'covered, not run: ' in line:
+                        covered.update(t.strip().split(' by ')[0] for t in line.split(': ', 1)[1].split(','))
+                self.assertEqual(explained - covered, selected, text)
 
     def test_it_runs_standalone_from_any_directory_without_the_checkpoint_module(self):
         script = ROOT / 'governance/tools/show_classification.py'

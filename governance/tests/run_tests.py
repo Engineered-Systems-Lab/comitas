@@ -5,7 +5,9 @@ after another. This script discovers the tests as `python -m unittest discover -
 to discover in several folders, as the framework's tests and the configuration keep their tests apart), with one addition:
 a start folder inside a package (it and the folders above it carry an `__init__.py`) is discovered from the folder above
 the outermost package, as `unittest discover -s START -t TOP` does, so its tests keep dotted names rooted at the
-repository (`governance.tests.lifecycle.test_checkpoint`). Any other folder is discovered exactly as unittest does. It then runs
+repository (`governance.tests.lifecycle.test_checkpoint`). Any other folder is discovered exactly as unittest does.
+`--exclude NAME` (repeatable, a pattern like `-p`) then leaves out every test of a module whose file name matches it, so a
+check can run a folder but one slow module, which its own check runs; a command without it discovers everything. It then runs
 them in parallel or, when the committed feature switch says so, sequentially through unittest itself.
 The mode is read from `project-governance/config/checkpoint-features.toml` on main's tip (keys `parallel_tests` and
 `test_workers`, see early_approval.test_settings), never from the environment, and is printed first so that the
@@ -19,6 +21,7 @@ periodic independence runs.
 """
 import argparse
 import contextlib
+import fnmatch
 import hashlib
 import io
 import multiprocessing
@@ -71,12 +74,21 @@ def top_level(start):
     return top
 
 
-def discover_all(loader, starts, pattern):
-    """The tests of every start folder, discovered as `unittest discover -s START -t TOP -p PATTERN` does for each."""
+def discover_all(loader, starts, pattern, excludes=()):
+    """The tests of every start folder, discovered as `unittest discover -s START -t TOP -p PATTERN` does for each,
+    without the tests of a module whose file name matches one of `excludes`."""
     suite = unittest.TestSuite()
     for start in starts:
         suite.addTests(loader.discover(start, pattern, top_level_dir=str(top_level(start))))
-    return suite
+    if not excludes:
+        return suite
+    return unittest.TestSuite(test for test in walk(suite) if not excluded(test, excludes))
+
+
+def excluded(test, excludes):
+    """True when the test belongs to a module whose file name matches one of the exclude patterns."""
+    name = type(test).__module__.rsplit('.', 1)[-1] + '.py'
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in excludes)
 
 
 def make_loader(patterns):
@@ -365,30 +377,37 @@ def report(args, status, outputs, expected, elapsed):
     return 0
 
 
-def main(argv=None):
+def argument_parser():
+    """The runner's options, which the conformance tests also read to see what a policy command discovers."""
     parser = argparse.ArgumentParser(description='Run discovered unittest tests in parallel or sequentially.')
     parser.add_argument('-s', '--start', action='append', default=None,
                         help='folder to discover tests in; repeat it to discover in several folders')
     parser.add_argument('-p', '--pattern', default='test*.py')
     parser.add_argument('-k', action='append', default=[])
+    parser.add_argument('--exclude', action='append', default=[],
+                        help='leave out the tests of a module whose file name matches this pattern; repeat it for several')
     parser.add_argument('-v', action='store_true')
     parser.add_argument('--shuffle', default=None, help='shuffle units and order inside a unit with this seed')
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    args = argument_parser().parse_args(argv)
     args.start = args.start or ['.']
     settings = early_approval.test_settings(Repository(Path.cwd()))
     if not settings['parallel']:
         print('test-runner: mode=sequential (%s)%s' % (
             settings['reason'], ' shuffle ignored' if args.shuffle is not None else ''), flush=True)
-        if len(args.start) == 1:
+        if len(args.start) == 1 and not args.exclude:
             unittest.main(module=None, exit=True, argv=['unittest', 'discover', '-s', args.start[0], '-t', str(top_level(args.start[0])), '-p', args.pattern] +
                           (['-v'] if args.v else []) + [x for p in args.k for x in ('-k', p)])
-        suite = discover_all(make_loader(args.k), args.start, args.pattern)
+        suite = discover_all(make_loader(args.k), args.start, args.pattern, args.exclude)
         if not suite.countTestCases():
             print('test-runner: no tests found', file=sys.stderr)
             return 5
         return 0 if unittest.TextTestRunner(verbosity=2 if args.v else 1).run(suite).wasSuccessful() else 1
     loader = make_loader(args.k)
-    tests = list(walk(discover_all(loader, args.start, args.pattern)))
+    tests = list(walk(discover_all(loader, args.start, args.pattern, args.exclude)))
     if not tests:
         print('test-runner: no tests found', file=sys.stderr)
         return 5

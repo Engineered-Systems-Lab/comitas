@@ -308,6 +308,40 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(self.tool.git('cat-file', 'commit', verified['result_sha']).split(b'\n\n', 1)[1],
                          self.f.message.read_bytes())
 
+    def cover(self, commit):
+        """Add a focused check that governance-regressions covers; commit the policy and profiles when `commit` says so."""
+        focused = ['{python}', '-B', rp.RUN_TESTS, '-s', 'governance/tests', '-p', 'test_checkpoint_scratch.py', '-v']
+        self.f.policy['commands']['focused'] = focused
+        self.f.policy['covers'] = {'governance-regressions': ['focused']}
+        self.f.profiles['profiles']['test']['checks'].append({'id': 'focused', 'argv': focused})
+        self.f.write_json(c.POLICY, self.f.policy)
+        self.f.write_json(c.PROFILES, self.f.profiles)
+        if commit:
+            self.f.git('add', '--', c.POLICY, c.PROFILES)
+            self.f.git('commit', '-m', 'Declare a cover')
+            self.f.parent = self.f.git('rev-parse', 'HEAD').strip()
+        return focused
+
+    def test_a_committed_cover_drops_the_covered_check_seals_it_and_runs_the_covering_check_fresh(self):
+        focused = self.cover(commit=True)
+        p = self.prepare()
+        self.assertEqual(p['profile_data']['covered'], {'focused': 'governance-regressions'})
+        self.assertNotIn('focused', [e['id'] for e in p['evidence']])
+        self.assertFalse(any(call[1:] == focused[1:] for call in self.calls))
+        self.assertEqual(self.expensive_calls(), 1)
+        sealed = self.tool.seal()
+        # Replay would reuse governance-regressions; standing for a covered check, it runs again instead.
+        self.assertEqual(self.expensive_calls(), 2)
+        actions = {r['id']: r['action'] for r in sealed['validation_runs'][-3:]}
+        self.assertEqual(actions['governance-regressions'], 'executed')
+
+    def test_a_cover_the_candidate_adds_does_not_apply_before_it_is_committed(self):
+        focused = self.cover(commit=False)
+        p = self.prepare()
+        self.assertNotIn('covered', p['profile_data'])
+        self.assertIn('focused', [e['id'] for e in p['evidence']])
+        self.assertTrue(any(call[1:] == focused[1:] for call in self.calls))
+
     def test_the_test_runner_command_replays_like_the_unittest_command(self):
         every = dict({n: (*v, None) for n, v in c.REPLAYABLE.items()}, **c.IMPACT_REPLAYABLE)
         for name, (starts, pattern, test_filter) in every.items():

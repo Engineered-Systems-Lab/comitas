@@ -208,11 +208,17 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(m.reconstruct(plain, ['unknown.txt'], self.policy, self.profiles, table)['subclasses'], [])
 
     def test_reconstruction_uses_historical_paths_for_deleted_files(self):
-        historical = (chr(10) + '## Historical paths table' + chr(10) + chr(10) + '| Path | Class | Subclass |' + chr(10) +
-                      '| --- | --- | --- |' + chr(10) + '| `docs/WORKTREE-WORKFLOW.md` | governance | - |' + chr(10))
-        root = rp.ROOT
-        table = artifact_classification.parse_table((root / c.TABLE).read_text(encoding='utf-8') + historical,
-                                                    self.profiles)
+        row = '| `docs/WORKTREE-WORKFLOW.md` | governance | - |'
+        text = (rp.ROOT / c.TABLE).read_text(encoding='utf-8')
+        lines = text.split(chr(10))
+        if artifact_classification.HISTORICAL_HEADER in lines:
+            # The real table keeps its own Historical paths rows, and a table holds one such table: add the row to it.
+            first = lines.index(artifact_classification.HISTORICAL_HEADER) + 2
+            text = chr(10).join(lines[:first] + [row] + lines[first:])
+        else:
+            text += chr(10).join(['', '## Historical paths table', '', artifact_classification.HISTORICAL_HEADER,
+                                  artifact_classification.HISTORICAL_SEPARATOR, row, ''])
+        table = artifact_classification.parse_table(text, self.profiles)
         value = m.reconstruct('Old change\n\nWorker: Human', ['docs/WORKTREE-WORKFLOW.md'],
                               self.policy, self.profiles, table)
         self.assertEqual(value['classes'], ['governance'])

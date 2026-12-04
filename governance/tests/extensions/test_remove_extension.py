@@ -49,6 +49,10 @@ class PiecesTest(unittest.TestCase):
                                            'governance/RATIONALE.md': {'invariants': None, 'subclass': []}})
         policy = r.edit_policy({'commands': {'demo-check': [], 'continuity': []}, 'required_checks': ['continuity']}, ['demo-check'])
         self.assertEqual(policy, {'commands': {'continuity': []}, 'required_checks': ['continuity']})
+        covers = {'all': ['demo-check', 'core-check'], 'demo-check': ['core-check'], 'narrow': ['demo-check']}
+        policy = r.edit_policy({'commands': {'demo-check': [], 'all': [], 'narrow': [], 'core-check': []}, 'covers': covers},
+                               ['demo-check'])
+        self.assertEqual(policy['covers'], {'all': ['core-check']})
         profiles = {'impact': {'invariants': {'demo-inv': {'groups': ['demo-check']},
                                               'other': {'groups': ['demo-check', 'continuity'], 'requires': ['demo-inv', 'x']}}},
                     'commit_metadata': {'subclasses': [{'value': 'demo-sub'}, {'value': 'checkpoint'}]}}
@@ -131,6 +135,26 @@ class RemovalTest(unittest.TestCase):
             self.assertEqual(json.loads((root / 'governance/config/checkpoint-policy.json').read_text(encoding='utf-8')),
                              {'commands': {'continuity': []}})
             self.assertEqual((root / 'governance/README.md').read_text(encoding='utf-8'), 'The demo and The Demo.\n')
+
+    def test_the_layer_keeps_its_own_check_until_all_removes_it_with_the_layer(self):
+        layer = {'extension-layer-tests': ['{python}', 'governance/tests/extensions']}
+        for everything in (False, True):
+            with self.subTest(everything=everything), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.build(root)
+                policy = json.loads((root / r.POLICY).read_text(encoding='utf-8'))
+                policy['commands'].update(layer)
+                (root / r.POLICY).write_text(json.dumps(policy, indent=2) + '\n', encoding='utf-8', newline='\n')
+                profiles = json.loads((root / r.PROFILES).read_text(encoding='utf-8'))
+                profiles['impact']['invariants']['extension-layer'] = {'groups': ['extension-layer-tests']}
+                (root / r.PROFILES).write_text(json.dumps(profiles, indent=2) + '\n', encoding='utf-8', newline='\n')
+                r.remove(root, ['demo'], everything)
+                commands = json.loads((root / r.POLICY).read_text(encoding='utf-8'))['commands']
+                invariants = json.loads((root / r.PROFILES).read_text(encoding='utf-8'))['impact']['invariants']
+                self.assertEqual('extension-layer-tests' in commands, not everything)
+                self.assertEqual('extension-layer' in invariants, not everything)
+                self.assertEqual(r.LAYER_COMMANDS, ('extension-layer-tests',))
+                self.assertEqual(r.LAYER_INVARIANTS, ('extension-layer',))
 
     def test_a_row_that_the_script_cannot_attribute_fails_the_removal_by_name(self):
         with tempfile.TemporaryDirectory() as directory:

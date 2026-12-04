@@ -72,8 +72,17 @@ def explain_sensitivity(table, head, path):
     return '  %-22s%-26s(%s)' % ('effective sensitivity', grades['level'], note)
 
 
-def explain_checks(resolved, policy, profiles):
-    """Which checks a change to this path would select, and why (read-only explanation)."""
+def head_policy(root):
+    """The checkpoint policy as committed at HEAD, or None when it cannot be read: its covers are the ones that apply."""
+    try:
+        return ac.policy_from(head_reader(root))
+    except (ValueError, UnicodeError, KeyError, TypeError):
+        return None
+
+
+def explain_checks(resolved, policy, profiles, head=None):
+    """Which checks a change to this path would select, and why (read-only explanation). `head` is the policy committed
+    at HEAD, whose covers apply as the selection applies them."""
     if resolved.profile == ac.BLOCKED:
         return ['  checks     none: the path is blocked and cannot be prepared']
     envelope = profiles['profiles'][resolved.profile]['checks']
@@ -96,9 +105,12 @@ def explain_checks(resolved, policy, profiles):
     elif ac.SYMBOL_MAP in invariants:
         lines.append('             the changed code symbols decide the rest; an unmapped symbol runs the whole envelope')
     named = [i for i in (invariants or []) if i != ac.SYMBOL_MAP]
+    extra = sorted(set(groups) - set(from_profile))
     if named:
-        extra = sorted(set(groups) - set(from_profile))
         lines.append('             from invariants ' + ', '.join(named) + ': ' + (', '.join(extra) or 'nothing more'))
+    covered = ac.covered_checks(from_profile + extra, ac.committed_covers(policy, head), ac.uncoverable(policy, profiles))
+    if covered:
+        lines.append('             covered, not run: ' + ', '.join(name + ' by ' + by for name, by in covered.items()))
     return lines
 
 
@@ -113,6 +125,7 @@ def show(root, paths, checks=False, verbose=False):
     table = ac.load_table(root, profiles)
     require(table is not None, 'The policy declares no classification table')
     head = head_table(root, profiles)
+    committed = head_policy(root) if checks else None
     lines = []
     for raw in paths:
         path = normalize(root, raw)
@@ -134,7 +147,7 @@ def show(root, paths, checks=False, verbose=False):
             if resolved.parent is not None:
                 lines.append('  parent row line %d: %s' % (resolved.parent.line, written(resolved.parent)))
         if checks:
-            lines.extend(explain_checks(resolved, policy, profiles))
+            lines.extend(explain_checks(resolved, policy, profiles, committed))
         lines.append('')
     return '\n'.join(lines).rstrip('\n')
 

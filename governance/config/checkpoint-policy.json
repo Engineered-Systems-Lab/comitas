@@ -68,6 +68,8 @@
       "governance/config",
       "-p",
       "test_*.py",
+      "--exclude",
+      "test_extension_removal_areas.py",
       "-v"
     ],
     "checkpoint-selector": [
@@ -304,6 +306,109 @@
       "-p",
       "test_release_check.py",
       "-v"
+    ],
+    "extension-removal": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/config",
+      "-p",
+      "test_extension_removal_areas.py",
+      "-v"
+    ],
+    "extension-layer-tests": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests/extensions",
+      "-p",
+      "test_remove_extension.py",
+      "-v"
+    ],
+    "review-step-tests": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests",
+      "-p",
+      "test_review_step.py",
+      "-v"
+    ],
+    "support-helper-tests": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests/support",
+      "-p",
+      "test_*.py",
+      "-k",
+      "test_fake_git",
+      "-k",
+      "test_local_state",
+      "-v"
+    ],
+    "checkpoint-overlay": [
+      "{python}",
+      "-B",
+      "governance/tools/run_tests.py",
+      "-s",
+      "governance/tests",
+      "-p",
+      "test_checkpoint_overlay.py",
+      "-v"
+    ]
+  },
+  "covers": {
+    "continuity-regressions": [
+      "checkpoint-selector",
+      "classification-tests"
+    ],
+    "governance-regressions": [
+      "checkpoint-selector",
+      "checkpoint-evidence",
+      "checkpoint-reconcile",
+      "checkpoint-worktrees",
+      "checkpoint-invariants",
+      "checkpoint-runtime-overlay",
+      "checkpoint-scratch",
+      "checkpoint-abandon",
+      "interpreter-pin-tests",
+      "checkpoint-overlay"
+    ],
+    "python-regressions": [
+      "governance-regressions",
+      "continuity-regressions",
+      "checkpoint-selector",
+      "checkpoint-evidence",
+      "checkpoint-reconcile",
+      "checkpoint-worktrees",
+      "checkpoint-invariants",
+      "checkpoint-runtime-overlay",
+      "checkpoint-scratch",
+      "diff-viewer",
+      "mission-control-generator",
+      "commit-metadata",
+      "governance-runtime",
+      "classification-tests",
+      "checkpoint-abandon",
+      "timing-tests",
+      "review-tests",
+      "link-retarget-tests",
+      "jobs-tests",
+      "approval-words-tests",
+      "early-approval-tests",
+      "interpreter-pin-tests",
+      "test-runner-tests",
+      "release-check-tests",
+      "extension-removal",
+      "extension-layer-tests",
+      "review-step-tests",
+      "support-helper-tests",
+      "checkpoint-overlay"
     ]
   },
   "commit_metadata_required": true,

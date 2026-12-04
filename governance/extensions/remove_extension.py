@@ -10,11 +10,12 @@ does the mechanical part of the removal list in `governance/extensions/README.md
 - deletes the extension's folder, its test folder and the project files it names;
 - deletes the rows of the artifact classification table, the golden entries, the policy commands and the profile
   invariants that belong to it, and the commit subclasses it declared, and strips its invariant and subclass names from
-  the rows of the core that carry them;
+  the rows of the core that carry them, and takes its commands out of the policy's covers;
 - turns every Markdown link that points into the removed folders into plain text, so no link breaks;
 - fails, naming each line, when a row, an entry or a name of the extension is still in a configuration file.
 
-With `--all` it also removes the extension layer itself: `governance/extensions/` and `governance/tests/extensions/`.
+With `--all` it also removes the extension layer itself: `governance/extensions/` and `governance/tests/extensions/`, with
+the layer's own policy command and invariant (`LAYER_COMMANDS`, `LAYER_INVARIANTS`: the check of this script's tests).
 It does not edit prose. It prints the lines of the documents that still name the extension, for the maintainer to edit.
 Python 3.13+, standard library only; it reads and writes files only, never runs Git.
 """
@@ -32,6 +33,9 @@ GOLDEN = 'governance/config/artifact-classification-golden.json'
 POLICY = 'governance/config/checkpoint-policy.json'
 PROFILES = 'governance/config/checkpoint-profiles.json'
 CONFIGURATION = (TABLE, GOLDEN, POLICY, PROFILES)
+# The layer's own check and invariant, which run this script's tests; --all removes them with the layer.
+LAYER_COMMANDS = ('extension-layer-tests',)
+LAYER_INVARIANTS = ('extension-layer',)
 SKIPPED_FOLDERS = {'.git', 'tmp', 'node_modules', '__pycache__', '.local'}
 LINK = re.compile(r'\[([^\]]*)\]\(([^)\s]+)\)')
 
@@ -122,6 +126,9 @@ def edit_policy(data, commands):
         data['commands'].pop(command, None)
     if 'required_checks' in data:
         data['required_checks'] = [check for check in data['required_checks'] if check not in commands]
+    if 'covers' in data:  # a removed check neither covers nor is covered; a cover left with nothing is dropped
+        covers = {by: [check for check in ids if check not in commands] for by, ids in data['covers'].items() if by not in commands}
+        data['covers'] = {by: ids for by, ids in covers.items() if ids}
     return data
 
 
@@ -201,8 +208,8 @@ def remove(root, names, everything):
     if everything:
         prefixes += [EXTENSIONS, EXTENSION_TESTS]
     configuration_paths = prefixes + [path for manifest in manifests for path in manifest['project_files']]
-    commands = [c for m in manifests for c in m['policy_commands']]
-    invariants = [i for m in manifests for i in m['invariants']]
+    commands = [c for m in manifests for c in m['policy_commands']] + (list(LAYER_COMMANDS) if everything else [])
+    invariants = [i for m in manifests for i in m['invariants']] + (list(LAYER_INVARIANTS) if everything else [])
     subclasses = [s for m in manifests for s in m['subclasses']]
     markers = [x for m in manifests for x in m['markers']] + prefixes
     prose = [x for m in manifests for x in m['prose']]

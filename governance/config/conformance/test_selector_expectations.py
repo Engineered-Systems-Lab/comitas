@@ -72,7 +72,8 @@ def judge(tool, policy, profiles, expectations, files):
             except ValueError as error:
                 lines.append('  %s: no selection (%s)' % (path, error))
                 continue
-            ids = [check['id'] for check in profile['checks']]
+            # A covered check is selected: it does not run itself because a selected check runs all its tests.
+            ids = [check['id'] for check in profile['checks']] + list(profile.get('covered', {}))
             lacks = [n for n in expectation['selects'] if n not in ids]
             holds = [n for n in expectation['never'] if n in ids]
             if lacks or holds:
@@ -154,6 +155,20 @@ class FixtureTest(unittest.TestCase):
         # The row of notes/api/ names the invariant, so docs-lint replaces docs-check for it; continuity stays.
         self.assertEqual(self.run_check({'paths': 'notes/api/*.md', 'selects': ['continuity', 'docs-lint'],
                                          'never': ['docs-check']}), [])
+
+    def test_a_covered_check_counts_as_selected(self):
+        # A check whose tests a selected check runs is covered and does not run itself; an expectation still counts it.
+        class Covering:
+            root = self.root
+
+            def select_profile(self, paths, policy, profiles, requested):
+                return 'docs', {'checks': [{'id': 'continuity'}, {'id': 'docs-lint'}], 'covered': {'docs-check': 'docs-lint'}}
+        found = judge(Covering(), self.policy, self.profiles,
+                      [{'paths': 'notes/a.md', 'selects': ['docs-check'], 'never': []}], lambda root, spec: ['notes/a.md'])
+        self.assertEqual(found, [])
+        found = judge(Covering(), self.policy, self.profiles,
+                      [{'paths': 'notes/a.md', 'selects': [], 'never': ['docs-check']}], lambda root, spec: ['notes/a.md'])
+        self.assertEqual(len(found), 1)
 
     def test_a_wrong_profile_fails_with_one_message_naming_the_file_and_what_differs(self):
         found = self.run_check({'paths': 'notes/*.md', 'selects': ['docs-check']})
