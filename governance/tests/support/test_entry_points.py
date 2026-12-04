@@ -11,7 +11,8 @@ from governance.tools.worktrees import guard
 
 # The scripts that documented command lines run. The implementation lives in packages; each of these stays at its path.
 ENTRY_POINTS = ('checkpoint', 'worktree', 'local_jobs', 'run_tests', 'runtime_guard', 'validate_continuity',
-                'show_classification', 'timing_record', 'commit_metadata', 'approval_words', 'adopt')
+                'show_classification', 'timing_record', 'commit_metadata', 'approval_words', 'adopt', 'review_step',
+                'release_check')
 TOOL_PATH = re.compile(r'governance/tools/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\.py')
 DOCUMENTS = ('*.md', 'governance/**/*.md', 'devlog/*.md', 'governance/scripts/*.sh')
 
