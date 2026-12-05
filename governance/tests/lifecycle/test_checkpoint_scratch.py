@@ -75,7 +75,8 @@ class ScratchLifecycleTest(fixtures.CheckpointFixture):
             os.symlink(Path(self.temp.name), self.tool.store, target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest('symbolic links are not available here')
-        self.addCleanup(lambda: os.path.islink(self.tool.store) and os.rmdir(self.tool.store))
+        # A directory link is removed on its own: with rmdir on Windows, where it is a directory, and with unlink elsewhere.
+        self.addCleanup(lambda: os.path.islink(self.tool.store) and (os.rmdir if os.name == 'nt' else os.unlink)(self.tool.store))
         with self.assertRaisesRegex(ValueError, 'Symlink transaction store prohibited'):
             c.Checkpoint(self.root)
 

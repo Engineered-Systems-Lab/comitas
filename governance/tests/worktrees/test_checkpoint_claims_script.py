@@ -81,6 +81,8 @@ class ClaimsScriptTest(unittest.TestCase):
         (self.primary / 'governance' / 'scripts').mkdir(parents=True)
         (self.primary / 'governance' / 'tools').mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPT, self.primary / 'governance' / 'scripts' / 'claims.sh')
+        # The repository's own rule, so a checkout under core.autocrlf=true keeps the script LF, which bash outside Windows needs.
+        (self.primary / '.gitattributes').write_text('governance/scripts/claims.sh text eol=lf\n', newline='\n')
         (self.primary / 'governance' / 'tools' / 'worktree.py').write_text(STUB, newline='\n')
         self.git(self.primary, 'init', '-q', '-b', 'main')
         self.git(self.primary, 'add', '.')

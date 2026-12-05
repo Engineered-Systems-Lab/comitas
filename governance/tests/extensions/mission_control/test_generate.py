@@ -891,14 +891,29 @@ class GeneratorTest(unittest.TestCase):
             self.generate(revision='HEAD')
         with self.assertRaisesRegex(ValueError, 'identity mismatch'):
             self.generate(proposal={'docs/guide.md': '0' * 64})
-        with self.assertRaisesRegex(ValueError, 'case'):
-            self.generate(proposal={'docs/Guide.md': g.digest((self.root / 'docs/guide.md').read_bytes())})
+        for name in ('docs/Guide.md', 'Docs/guide.md'):  # the same refusal on a case-insensitive and a case-sensitive filesystem
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Wrong proposal path case: ' + name):
+                self.generate(proposal={name: g.digest((self.root / 'docs/guide.md').read_bytes())})
+        for name in ('docs/absent.md', 'absent/guide.md', 'Docs/absent.md'):  # a wrong case over a missing name is missing
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Missing proposal file: ' + name):
+                self.generate(proposal={name: '0' * 64})
         self.generate()
         before = self.bytes()
         self.write('docs/guide.md', '# Ambient dirty files are ignored\n')
         self.commit()
         self.generate()
         self.assertEqual(before, self.bytes())
+
+    def test_a_wrong_case_to_a_linked_proposal_file_is_refused_as_a_link(self):
+        link = self.root / 'docs' / 'link.md'
+        try:
+            os.symlink(self.root / 'docs' / 'guide.md', link)
+        except (OSError, NotImplementedError):
+            self.skipTest('symbolic links need a system setting here')
+        self.addCleanup(lambda: link.is_symlink() and link.unlink())
+        for name in ('docs/link.md', 'docs/Link.md'):  # the same refusal on a case-insensitive and a case-sensitive filesystem
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Proposal symlink/outside root: ' + name):
+                self.generate(proposal={name: g.digest((self.root / 'docs/guide.md').read_bytes())})
 
     def test_revision_advance_changes_commits_only_and_keeps_source_identity(self):
         self.generate()

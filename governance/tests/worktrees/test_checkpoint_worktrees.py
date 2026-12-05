@@ -1336,7 +1336,8 @@ class GoCarryTest(unittest.TestCase):
     def edit(self, line=9, text='owned edit'):
         lines = self.LINES.splitlines(keepends=True)
         lines[line - 1] = text + '\n'
-        (self.path / 'a.txt').write_text(''.join(lines))
+        # CRLF on every system: what Git's checkout writes under the fixture's core.autocrlf=true, as Windows' text mode does.
+        (self.path / 'a.txt').write_text(''.join(lines), newline='\r\n')
 
     def go_record(self, t, preview, reply='go'):
         body = preview['body']

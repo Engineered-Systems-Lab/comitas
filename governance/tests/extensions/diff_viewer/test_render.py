@@ -62,7 +62,6 @@ class Fixture(unittest.TestCase):
         git(self.root, 'commit', '-q', '-m', 'base')
         self.parent = git(self.root, 'rev-parse', 'HEAD')
         write(self.root, 'a.txt', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten <script>alert("&")</script>\n')
-        git(self.root, 'update-index', '--chmod=+x', 'run.sh')
         (self.root / 'gone.txt').unlink()
         write(self.root, 'new.txt', 'brand new\n')
         write(self.root, 'tricky.tmp', 'a < b && "c"\n')  # the name goes into the index directly, as a name with markup cannot live on Windows
@@ -70,6 +69,7 @@ class Fixture(unittest.TestCase):
         (self.root / 'tricky.tmp').unlink()
         write(self.root, 'bin.dat', b'\x00\x01\x02binary')
         git(self.root, 'add', '-A')
+        git(self.root, 'update-index', '--chmod=+x', 'run.sh')  # after add -A, which restages the file's mode from the disk where core.filemode is true
         git(self.root, 'update-index', '--add', '--cacheinfo', '100644,%s,%s' % (blob, TRICKY))
         git(self.root, 'commit', '-q', '-m', 'candidate')
         self.tree = git(self.root, 'rev-parse', 'HEAD^{tree}')
@@ -478,7 +478,8 @@ class DiskLinkTest(unittest.TestCase):
             os.symlink(outside, link, target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest('symbolic links need a system setting here')
-        self.addCleanup(lambda: link.is_symlink() and os.rmdir(link))  # a directory link is removed with rmdir, never recursively
+        # A directory link is removed on its own, never recursively: with rmdir on Windows, where it is a directory, and with unlink elsewhere.
+        self.addCleanup(lambda: link.is_symlink() and (os.rmdir if os.name == 'nt' else os.unlink)(link))
         self.assertFalse(render.inside(self.root, link))
         self.assertFalse(render.inside(self.root, link / 'mod.txt'))
         self.assertTrue(render.inside(self.root, self.root / 'dir with space'))

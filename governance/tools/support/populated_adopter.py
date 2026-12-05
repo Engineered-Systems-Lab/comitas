@@ -38,6 +38,14 @@ ROWS = (
 SELECTED = ('src/app/main.py', 'bin/app')
 
 
+def make_executable(root, path):
+    """Set the executable bit in the index and on the disk, so that a later `git add -A` keeps it where core.filemode
+    is true (Windows ignores the bits on the disk)."""
+    target = Path(root) / path
+    target.chmod(target.stat().st_mode | 0o111)
+    git(root, 'update-index', '--chmod=+x', path)
+
+
 def message(subject, klass, subclass=None):
     lines = [subject, '', '## Readiness fixture', '- ' + subject + '.', '', 'Class: ' + klass]
     if subclass:
@@ -156,7 +164,7 @@ def build(adopter, repository, prior):
     history.write_text(json.dumps({'version': 1, 'convention_after': first}) + '\n', encoding='utf-8', newline='\n')
     populate(adopter)
     git(adopter, 'add', '-A')
-    git(adopter, 'update-index', '--chmod=+x', 'bin/app')
+    make_executable(adopter, 'bin/app')
     commit(adopter, 'Set up the synthetic project', 'governance')
     agents = Path(adopter) / 'AGENTS.md'
     agents.write_text(agents.read_text(encoding='utf-8') + '\nA note made by hand.\n', encoding='utf-8', newline='\n')
@@ -212,7 +220,7 @@ def upgrade(runner, adopter, repository, candidate, migration):
     for line in git(adopter, 'ls-files', '-s').splitlines():
         mode, _, _, path = line.split(None, 3)
         if mode == '100644' and any(fnmatch(path, glob) for glob in globs):
-            git(adopter, 'update-index', '--chmod=+x', path)
+            make_executable(adopter, path)
     commit(adopter, 'Upgrade Comitas to the candidate', 'governance')
 
 

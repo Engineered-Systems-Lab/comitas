@@ -122,7 +122,7 @@ Each entry names who it concerns (worker, Coordinator or both), what happens, wh
 
 - **Concerns:** both.
 - **What happens:** a probe such as `os.symlink('.', 'd')` run inside the main checkout left an untracked self-link that made main dirty. Recursive deletion of a directory link can follow the link.
-- **Do:** probe symlinks only in a temporary folder outside every checkout. Remove a directory link with `os.rmdir`, never with `rm -r` or `Remove-Item -Recurse`. Where symlinks need a system setting (Developer Mode on Windows), the symlink tests are skipped until it is on.
+- **Do:** probe symlinks only in a temporary folder outside every checkout. Remove a directory link on its own, with `os.rmdir` on Windows and `os.unlink` on macOS and Linux, never with `rm -r` or `Remove-Item -Recurse`. Where symlinks need a system setting (Developer Mode on Windows), the symlink tests are skipped until it is on.
 - **Taught by:** a probe in the main checkout.
 
 ## H17. Quoting the lead developer

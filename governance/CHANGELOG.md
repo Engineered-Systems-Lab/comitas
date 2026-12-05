@@ -4,6 +4,8 @@ This changelog is curated, not generated. An entry says what someone who has ado
 
 ## Unreleased
 
+**Mission Control names a wrong path case on every filesystem.** A proposal path that differs from a file only in case is refused with "Wrong proposal path case" on macOS and Linux too, where it was refused as a missing file. No adopter action beyond replacing `governance/`.
+
 **Mission Control starts where only `python3` exists.** `governance/extensions/mission_control/mission-control.sh` now runs `python` when it is on PATH and otherwise `python3`, as the data launcher already did, so it starts on macOS and Linux, where `python` is often absent; Windows runs the same interpreter as before. The [interpreter policy](CONSTRAINTS.md#python-interpreter-policy) now says that on macOS and Linux the `python` of the documents' commands is usually named `python3`. No adopter action beyond replacing `governance/`.
 
 **A claim's command is checked by its start time on macOS too.** Where `/proc` is missing, the claims store reads a process's start time from `ps -o lstart=` in the C locale and in UTC, so a reused process id no longer shows the command of a dead claim as running (a claim recorded before the upgrade has no start time and is read as before); when a start time was recorded but none can be read now, the command shows as unknown, never as running. No adopter action beyond replacing `governance/`.

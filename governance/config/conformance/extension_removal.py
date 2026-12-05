@@ -76,7 +76,8 @@ def make_repository(source, root, entries):
     extension's rows and profiles together, so HEAD-table readers see consistent configuration. Runtime paths, under
     either HEAD or candidate classification, keep their source-HEAD index entries for this commit only. Restore the
     whole candidate index afterwards, without changing working bytes, so continuity sees no invented runtime history
-    and frozen-index/coverage checks still see the actual candidate. With no source HEAD, make one initial commit."""
+    and frozen-index/coverage checks still see the actual candidate. With no source HEAD, make one initial commit. An entry
+    of mode 100755 is executable both in the index and on the disk."""
     run(['git', 'init', '-q', '-b', 'main'], root)
     code, head = run(['git', 'rev-parse', '--verify', '-q', 'HEAD^{commit}'], source, check=False)
     if code == 0:
@@ -85,8 +86,10 @@ def make_repository(source, root, entries):
         alternates.parent.mkdir(parents=True, exist_ok=True)
         alternates.write_text(objects.strip() + '\n', encoding='utf-8', newline='\n')
         run(['git', 'reset', '-q', '--soft', head.strip()], root)
-    run(['git', 'add', '-A'], root)
     executable = [path for mode, path in entries if mode == '100755' and (root / path).is_file()]
+    for path in executable:  # the disk holds the tracked mode too, so a copy is clean where core.filemode is true (Windows ignores the bits)
+        os.chmod(root / path, os.stat(root / path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    run(['git', 'add', '-A'], root)
     for start in range(0, len(executable), 50):
         run(['git', 'update-index', '--chmod=+x', '--', *executable[start:start + 50]], root)
     candidate = run(['git', 'write-tree'], root)[1].strip()

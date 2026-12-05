@@ -43,6 +43,22 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def as_found(root, name):
+    """The path a case-insensitive lookup opens for `name` under `root`: each component as its folder spells it when a
+    name there matches it ignoring case (the exact name first), the rest as written."""
+    path = root
+    for part in PurePosixPath(name).parts:
+        try:
+            names = [p.name for p in path.iterdir()] if path.is_dir() else []
+        except OSError:
+            names = []
+        if part not in names:
+            matches = sorted(n for n in names if n.casefold() == part.casefold())
+            part = matches[0] if matches else part
+        path = path / part
+    return path
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -179,11 +195,13 @@ class Selection:
                 continue
             require(re.fullmatch(r'[0-9a-f]{64}', expected or ''), 'Invalid proposal SHA-256')
             file = self.root / name
-            require(file.resolve().is_relative_to(self.root) and not file.is_symlink(),
+            # The lookup goes through what a case-insensitive filesystem opens, so every filesystem refuses alike.
+            found = as_found(self.root, name)
+            require(found.resolve().is_relative_to(self.root) and not found.is_symlink(),
                     'Proposal symlink/outside root: ' + name)
-            require(file.is_file() and file.relative_to(self.root).as_posix() == name,
+            require(found.is_file() and file.relative_to(self.root).as_posix() == name,
                     'Missing proposal file: ' + name)
-            # Windows lookup is case insensitive; verify each component explicitly.
+            # The file exists ignoring case; verify each component's exact case.
             parent = self.root
             for part in PurePosixPath(name).parts:
                 require(part in {p.name for p in parent.iterdir()}, 'Wrong proposal path case: ' + name)
