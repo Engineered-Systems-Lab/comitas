@@ -858,6 +858,10 @@ except BaseException:
     os._exit(0)
 '''
 HOLD_THE_PIPES = 'time.sleep(60)\n'
+# A command that uses the helper itself, as a prepare run by release readiness does: argv[1] is the repository root, and
+# the rest is the command it runs, with its output inherited.
+NESTED_RUN = ('import sys\nsys.path.insert(0, sys.argv[1])\nfrom governance.tools.support import processes\n'
+              'processes.run(sys.argv[2:], timeout=60)\n')
 
 
 def fake_launcher(folder, child):
@@ -879,6 +883,10 @@ class LauncherTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
         self.addCleanup(self.end_child)
+        environment = patch.dict(os.environ)  # run by release readiness, this process carries the group mark: drop it
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(processes.GROUP_MARK, None)
 
     def end_child(self):
         try:
@@ -926,15 +934,63 @@ class LauncherTest(unittest.TestCase):
         self.assertIsInstance(outcome.get('error'), subprocess.TimeoutExpired)
         self.assertLess(took, 15)
 
-    @unittest.skipIf(processes.WINDOWS, 'on Windows the tree is ended, so the second wait does not time out')
+    @unittest.skipIf(processes.WINDOWS, 'on Windows a timed-out communicate returns none of the output read so far')
     def test_output_printed_before_a_held_pipe_is_kept_on_the_timeout(self):
-        """A reviewer that printed its answer and left a child holding the pipe: the answer reaches the caller."""
+        """A reviewer that printed its answer and left a child holding the pipe: the answer reaches the caller. Only the
+        launcher is stopped, as for a descendant that left the process group, so the pipe stays held."""
         child = 'sys.stdout.write("the answer\\n")\nsys.stdout.flush()\n' + HOLD_THE_PIPES
-        with patch.object(processes, 'STOP_SECONDS', 1):
+        with patch.object(processes, 'STOP_SECONDS', 1), patch.object(processes, 'end_tree', lambda process: process.kill()):
             outcome, _ = self.bounded(lambda: processes.run(fake_launcher(self.folder, child), capture_output=True,
                                                             timeout=2))
         self.assertIsInstance(outcome.get('error'), subprocess.TimeoutExpired)
         self.assertIn(b'the answer', outcome['error'].stdout or b'')
+
+    @unittest.skipIf(processes.WINDOWS, 'the process group is POSIX; on Windows taskkill /T ends the tree')
+    def test_a_timeout_ends_the_launchers_child_through_its_process_group(self):
+        """A check's git or test subprocess does not run on after the limit: the pipe it held is released at once."""
+        with patch.object(processes, 'STOP_SECONDS', 5):
+            outcome, took = self.bounded(lambda: processes.run(fake_launcher(self.folder, HOLD_THE_PIPES),
+                                                               capture_output=True, timeout=1))
+        self.assertIsInstance(outcome.get('error'), subprocess.TimeoutExpired)
+        self.assertLess(took, 5)  # a held pipe would have kept the second wait to its bound
+        child = int((self.folder / 'pid').read_text())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('the launcher\'s child (pid %d) is still running after the timeout' % child)
+
+    @unittest.skipIf(processes.WINDOWS, 'the process group is POSIX; on Windows taskkill /T ends the tree')
+    def test_a_timeout_ends_what_a_nested_use_of_the_helper_started(self):
+        """Release readiness runs a prepare through the helper, which runs its checks through it: the outer stop ends
+        the checks and their children too."""
+        (self.folder / 'outer.py').write_text(NESTED_RUN, encoding='utf-8')
+        root = str(Path(processes.__file__).resolve().parents[3])
+        outer = (sys.executable, '-B', str(self.folder / 'outer.py'), root, *fake_launcher(self.folder, HOLD_THE_PIPES))
+        with patch.object(processes, 'STOP_SECONDS', 5):
+            def nested():
+                started = processes.Stream(outer)  # the outer command; stopped below once the innermost child runs
+                deadline = time.monotonic() + self.BOUND
+                while not (self.folder / 'pid').is_file() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                return started.finish(stop=True)
+            outcome, took = self.bounded(nested)
+        self.assertNotIn('error', outcome)
+        self.assertLess(took, self.BOUND)
+        child = int((self.folder / 'pid').read_text())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('the nested launcher\'s child (pid %d) is still running after the outer stop' % child)
 
     def test_a_child_that_outlives_the_stop_fails_naming_the_command_and_its_pid(self):
         """As if the tree could not be ended: only the launcher is killed and the child keeps the pipes."""
@@ -949,6 +1005,174 @@ class LauncherTest(unittest.TestCase):
         self.assertIn('(pid %d) did not exit' % stream.process.pid, str(error))
         self.assertIn('after the early stop', str(error))
         self.assertIn(Path(sys.executable).name, str(error))
+
+
+class FakeChild:
+    """A started child as end_tree sees it: its pid, whether it was reaped, and the kill it received."""
+
+    def __init__(self, own_group, returncode=None):
+        self.pid, self.own_group, self.returncode, self.killed = 4242, own_group, returncode, False
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+
+
+class ProcessGroupTest(unittest.TestCase):
+    """The POSIX branch, run on every system with stand-ins: a child starts in a session of its own, and a stop ends its
+    process group. The real group is ended by LauncherTest where the system is POSIX."""
+
+    def posix(self, group=7, session=7):
+        """As on POSIX: os.killpg, os.getpgid, os.getsid and signal.SIGKILL are stand-ins (Windows has none of them), this
+        process carries no group mark, and taskkill must not run."""
+        killpg = patch.object(os, 'killpg', create=True).start()
+        patch.object(os, 'getpgid', lambda pid: group, create=True).start()
+        patch.object(os, 'getsid', lambda pid: session, create=True).start()
+        patch.object(signal, 'SIGKILL', 9, create=True).start()
+        patch.object(processes, 'WINDOWS', False).start()
+        patch.dict(os.environ).start()
+        os.environ.pop(processes.GROUP_MARK, None)
+        self.addCleanup(patch.stopall)
+        self.taskkill = patch.object(processes.subprocess, 'run').start()
+        return killpg
+
+    def started(self, *args, **kwargs):
+        """The keyword arguments that start passed to Popen, and the process it returned."""
+        with patch.object(processes.subprocess, 'Popen') as popen:
+            popen.return_value = FakeChild(own_group=None)
+            child = processes.start(['git', 'log'], *args, **kwargs)
+        return popen.call_args.kwargs, child
+
+    def test_a_posix_child_starts_in_a_session_of_its_own_marked_and_leads_its_group(self):
+        self.posix()
+        kwargs, child = self.started(cwd='x', env={'A': 'b'})
+        self.assertEqual(kwargs, {'cwd': 'x', 'start_new_session': True, 'env': {'A': 'b', processes.GROUP_MARK: '1'}})
+        self.assertTrue(child.own_group)
+        kwargs, _ = self.started()
+        self.assertEqual(kwargs['env'][processes.GROUP_MARK], '1')
+        self.assertEqual(kwargs['env']['PATH'], os.environ['PATH'])  # the inherited environment, with the mark added
+
+    def test_a_child_kept_in_the_callers_group_by_the_caller_is_not_marked(self):
+        self.posix()
+        kwargs, child = self.started(start_new_session=False)
+        self.assertEqual(kwargs, {'start_new_session': False})
+        self.assertFalse(child.own_group)
+
+    def test_a_nested_command_keeps_its_child_in_the_group_the_helper_made(self):
+        """Release readiness runs a prepare through the helper, and the prepare runs its checks: the outer stop must end
+        them too, so the prepare's children stay in its group, marked, and only the direct child is killed on a stop."""
+        killpg = self.posix(group=7, session=7)
+        os.environ[processes.GROUP_MARK] = '1'
+        kwargs, child = self.started()
+        self.assertFalse(kwargs['start_new_session'])
+        self.assertEqual(kwargs['env'][processes.GROUP_MARK], '1')
+        self.assertFalse(child.own_group)
+        processes.end_tree(child)
+        killpg.assert_not_called()
+        self.assertTrue(child.killed)
+
+    def test_a_marked_process_in_a_group_of_its_own_making_starts_a_new_session(self):
+        """The mark alone is not enough: a descendant that left the helper's group is not reached by its stop."""
+        self.posix(group=8, session=7)
+        os.environ[processes.GROUP_MARK] = '1'
+        kwargs, child = self.started()
+        self.assertTrue(kwargs['start_new_session'])
+        self.assertTrue(child.own_group)
+
+    def test_an_interrupt_while_the_input_is_handed_over_ends_the_tree(self):
+        """Ctrl-C no longer reaches a child in a session of its own, so no step after the start may skip the stop."""
+        child = FakeChild(own_group=True)
+        child.stdin = None
+        with patch.object(processes, 'start', return_value=child), \
+                patch.object(processes, 'end_tree') as end_tree, \
+                patch.object(processes.threading, 'Thread', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                processes.run(['codex', 'exec'], input=b'brief', timeout=5)
+        end_tree.assert_called_with(child)
+
+    def test_a_ctrl_c_during_the_start_is_held_until_the_stop_is_armed(self):
+        """A Ctrl-C that arrives while the child starts is delivered once the handler that ends the tree is in place,
+        and the previous handler is back afterwards. The test sets Python's own Ctrl-C handler itself: a process started
+        in the background by a shell without job control inherits SIGINT as ignored, and the held Ctrl-C would then be
+        dropped, as it would have been without the hold."""
+        self.posix()
+        inherited = signal.signal(signal.SIGINT, signal.default_int_handler)
+        if inherited is not None:  # None: a handler Python did not install, which cannot be put back
+            self.addCleanup(signal.signal, signal.SIGINT, inherited)
+        child = FakeChild(own_group=True)
+
+        def interrupted_start(argv, **kwargs):
+            signal.raise_signal(signal.SIGINT)  # as if Ctrl-C came right after Popen returned
+            return child
+        with patch.object(processes, 'start', interrupted_start), patch.object(processes, 'end_tree') as end_tree:
+            with self.assertRaises(KeyboardInterrupt):
+                processes.run(['git', 'status'], timeout=5)
+        end_tree.assert_called_with(child)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+    def test_no_ctrl_c_is_held_outside_the_main_thread_or_on_windows(self):
+        outcome = []
+        thread = threading.Thread(target=lambda: outcome.append(processes.hold_interrupts()))
+        with patch.object(processes, 'WINDOWS', False):
+            thread.start()
+            thread.join(5)
+        self.assertEqual(outcome, [None])
+        with patch.object(processes, 'WINDOWS', True):
+            self.assertIsNone(processes.hold_interrupts())
+
+    def test_a_windows_child_starts_as_before(self):
+        with patch.object(processes, 'WINDOWS', True), patch.object(processes.subprocess, 'Popen') as popen:
+            popen.return_value = FakeChild(own_group=None)
+            child = processes.start(['git', 'log'])
+        self.assertEqual(popen.call_args.kwargs, {})
+        self.assertFalse(child.own_group)
+
+    def test_run_and_the_stream_start_their_child_through_start(self):
+        started = FakeChild(own_group=True, returncode=0)
+        started.communicate = lambda timeout=None: (b'out', b'')
+        with patch.object(processes, 'start', return_value=started) as start:
+            self.assertEqual(processes.run(['git', 'status'], timeout=5).stdout, b'out')
+            self.assertEqual(start.call_args.args, (['git', 'status'],))
+        stream_child = FakeChild(own_group=True)
+        stream_child.stderr = type('Pipe', (), {'read': lambda self: b''})()
+        with patch.object(processes, 'start', return_value=stream_child) as start:
+            processes.Stream(['git', 'log']).reader.join(5)
+        self.assertEqual(start.call_args.kwargs, {'stdin': subprocess.DEVNULL, 'stdout': subprocess.PIPE,
+                                                  'stderr': subprocess.PIPE})
+
+    def test_a_stop_ends_the_process_group_then_the_child(self):
+        killpg = self.posix()
+        child = FakeChild(own_group=True)
+        processes.end_tree(child)
+        killpg.assert_called_once_with(4242, 9)
+        self.assertTrue(child.killed)
+        self.taskkill.assert_not_called()
+
+    def test_a_reaped_child_is_not_signalled_because_its_group_id_may_be_reused(self):
+        killpg = self.posix()
+        child = FakeChild(own_group=True, returncode=0)
+        processes.end_tree(child)
+        killpg.assert_not_called()
+        self.assertFalse(child.killed)
+
+    def test_a_group_that_cannot_be_signalled_still_kills_the_child(self):
+        killpg = self.posix()
+        for error in (ProcessLookupError, PermissionError):
+            killpg.side_effect = error
+            child = FakeChild(own_group=True)
+            processes.end_tree(child)
+            self.assertTrue(child.killed)
+
+    def test_a_child_outside_a_group_of_its_own_is_killed_alone(self):
+        """A caller that kept the child in its own group: signalling that group would stop the caller too."""
+        killpg = self.posix()
+        child = FakeChild(own_group=False)
+        processes.end_tree(child)
+        killpg.assert_not_called()
+        self.assertTrue(child.killed)
+        self.taskkill.assert_not_called()
 
 
 if __name__ == '__main__':
