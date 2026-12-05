@@ -353,7 +353,36 @@
       },
       "whole-suite": {
         "groups": [
-          "python-regressions"
+          "governance-regressions",
+          "continuity-regressions",
+          "checkpoint-selector",
+          "checkpoint-evidence",
+          "checkpoint-reconcile",
+          "checkpoint-worktrees",
+          "checkpoint-invariants",
+          "checkpoint-runtime-overlay",
+          "checkpoint-scratch",
+          "diff-viewer",
+          "mission-control-generator",
+          "mission-control-ui",
+          "commit-metadata",
+          "governance-runtime",
+          "classification-tests",
+          "checkpoint-abandon",
+          "timing-tests",
+          "review-tests",
+          "link-retarget-tests",
+          "jobs-tests",
+          "approval-words-tests",
+          "early-approval-tests",
+          "interpreter-pin-tests",
+          "test-runner-tests",
+          "release-check-tests",
+          "extension-removal",
+          "extension-layer-tests",
+          "review-step-tests",
+          "support-helper-tests",
+          "checkpoint-overlay"
         ],
         "requires": [
           "conformance"

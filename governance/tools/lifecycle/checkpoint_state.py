@@ -162,10 +162,15 @@ def exclusive_evidence(path, data):
     except FileExistsError:
         require(path.read_bytes() == data, 'Recovery evidence collision/tampering: ' + path.name)
 
+# Seconds one check may run. A guard against a hung command, not a budget: far above the slowest check. A command that
+# outlasts it is stopped by processes.run, and the check fails; the docstring of the processes module says how far a
+# stop reaches, a nested command's own limit included. Release readiness keeps its own, longer limit.
+CHECK_TIMEOUT_SECONDS = 60 * 60
+
 def run(argv, root):
     started = time.monotonic()
     try:
-        result = processes.run(argv, cwd=root, capture_output=True, timeout=1800)
+        result = processes.run(argv, cwd=root, capture_output=True, timeout=CHECK_TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as error:
         return {'argv': argv, 'exit_code': -1, 'stdout': '', 'stderr': str(error),
                 'duration_seconds': round(time.monotonic() - started, 6)}

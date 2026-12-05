@@ -145,10 +145,27 @@ class CoversTest(Real):
         groups = {group for detail in selected['impact'].values() for group in detail['groups']}
         self.assertLessEqual(set(selected['covered']), groups | {'continuity-regressions'})
 
-    def test_a_shared_helper_runs_the_whole_suite_once(self):
+    def test_a_shared_helper_runs_every_test_file_of_the_whole_suite_in_narrower_checks(self):
+        # The whole suite as one command outlasts the check limit, so whole-suite selects every check whose tests it runs
+        # instead, and the covers decide which of them run; together they must still run, whole, every test file that
+        # the whole suite runs.
+        files = sorted({Path(source).relative_to(REPO).as_posix()
+                        for source, _ in test_ids(self.policy['commands']['python-regressions'])})
+        self.assertGreater(len(files), 50)
         for path in ('governance/tools/repo_paths.py', 'governance/tools/support/local_state.py', 'governance/tests/fake_git.py'):
-            with self.subTest(path=path):
-                self.assertEqual(self.ids([path]), {'continuity', 'python-regressions'})
+            selected = self.select([path])
+            checks = selected['checks']
+            # Every test runner check of the whole suite is selected, so a covered one is named with the check that stands
+            # for it. A check that is not a run of the test runner is named by no cover; the loop below proves the files
+            # it runs, and the core names no extension's check.
+            self.assertLessEqual(set(self.policy['covers']['python-regressions']),
+                                 {check['id'] for check in checks} | set(selected.get('covered', {})))
+            self.assertIn('continuity', {check['id'] for check in checks})
+            self.assertNotIn('python-regressions', {check['id'] for check in checks})
+            for test_file in files:
+                with self.subTest(path=path, test_file=test_file):
+                    self.assertTrue(any(runs_whole(check, test_file) for check in checks),
+                                    test_file + ' is run whole by none of ' + ', '.join(check['id'] for check in checks))
 
     def test_a_cover_never_drops_a_required_check_or_a_runtime_gate_and_names_a_check_that_runs(self):
         commands = {name: ['{python}', '-B', RUNNER, '-p', name + '.py'] for name in ('all', 'mid', 'low', 'gate', 'continuity')}

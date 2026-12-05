@@ -5,6 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -510,6 +512,24 @@ class EvidenceTest(unittest.TestCase):
         path.write_text('unrelated changed after evidence\n')
         with self.assertRaisesRegex(ValueError, 'Stale working'):
             self.tool.seal()  # Already sealed; no automatic new approval state.
+
+
+class CheckLimitTest(unittest.TestCase):
+    def test_every_check_may_run_an_hour(self):
+        self.assertEqual(checkpoint_state.CHECK_TIMEOUT_SECONDS, 3600)
+        done = subprocess.CompletedProcess(['x'], 0, b'out', b'')
+        with patch.object(checkpoint_state.processes, 'run', return_value=done) as run:
+            result = checkpoint_state.run(['x'], rp.ROOT)
+        self.assertEqual(run.call_args.kwargs['timeout'], 3600)
+        self.assertEqual((result['exit_code'], result['stdout']), (0, 'out'))
+
+    def test_a_command_that_outlasts_the_limit_fails_the_check(self):
+        # A hang still fails: the limit ends the command and the check records exit -1 with the timeout.
+        with patch.object(checkpoint_state, 'CHECK_TIMEOUT_SECONDS', 1):
+            result = checkpoint_state.run([sys.executable, '-c', 'import time; time.sleep(60)'], rp.ROOT)
+        self.assertEqual(result['exit_code'], -1)
+        self.assertIn('timed out after 1 second', result['stderr'])
+        self.assertLess(result['duration_seconds'], 30)
 
 
 if __name__ == '__main__':

@@ -601,8 +601,11 @@ class ShowClassificationTest(unittest.TestCase):
         blocked = self.show('devlog/evil.sh', checks=True)
         self.assertIn('blocked', blocked)
         helper = self.show('governance/tools/repo_paths.py', checks=True)
+        # A shared helper runs the narrower checks of the whole suite, never the whole suite as one command.
+        self.assertIn('support-helper-tests', helper)
+        self.assertNotIn('python-regressions', helper)
         self.assertIn('covered, not run: ', helper)
-        self.assertIn('continuity-regressions by python-regressions', helper)
+        self.assertIn('checkpoint-invariants by governance-regressions', helper)
         self.assertIn('covered, not run: ', table_edit)
         self.assertIn('classification-tests by continuity-regressions', table_edit)
         self.assertNotIn('covered, not run', record)
