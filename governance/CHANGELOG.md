@@ -2,6 +2,12 @@
 
 This changelog is curated, not generated. An entry says what someone who has adopted Comitas must do or know; if it could be produced from `git log`, it does not belong here, and an entry points to a decision or a document instead of copying text. The version is in [VERSION](VERSION). A release that needs action from adopters gets a Migration note under it, written when that first change is made. A release heading carries the date the release was made, written `## <version> (YYYY-MM-DD)`. Entries collect under `## Unreleased` until the lead developer cuts a release, which dates the heading and sets VERSION.
 
+## 0.11.2 (2026-12-06)
+
+This release changes only the Required Notice, which now names the licensor in full.
+
+**The Required Notice names the licensor in full.** The `Required Notice:` line of the root `LICENSE` and of [NOTICE](NOTICE) now gives the licensor's full name; the license text beneath it is unchanged. Migration. A project whose root `LICENSE` is the PolyForm Noncommercial text changes its `LICENSE` Required Notice line to match the new `governance/NOTICE` in the same change as the upgrade, or conformance refuses the upgrade (`test_license_notice.py`, [G052](DECISIONS.md#g052---notices-travel-with-the-framework-and-contributions-are-recorded-in-files-2026-10-20-accepted)). A project that keeps a LICENSE of its own needs no action beyond replacing `governance/`.
+
 ## 0.11.1 (2026-12-05)
 
 This release fixes three things found after 0.11.0. A change to a shared test helper, which every upgrade to 0.11.0 makes through `fake_git.py`, ran the whole suite as one check and failed on the check limit; it now runs the narrower checks that together cover the suite, and each check gets 60 minutes. A partial review left no record; it is now kept, and it never counts as a round. The parallel test runner counted the tests of a class that skips in its setup as errors; it now counts them as skipped. An adopter whose upgrade to 0.11.0 failed on the check limit upgrades to 0.11.1 instead.
