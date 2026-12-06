@@ -120,9 +120,35 @@ class LookupTest(MissionCase):
         self.assertEqual(by_name, {'review-%s.md' % old: ('response-%s.md' % old, 'answered'),
                                    'review-%s.md' % new: (None, 'no response yet')})
         self.assertEqual({(r['name'], r['status']) for r in findings['responses']},
-                         {('response-%s.md' % orphan, 'no findings file for this preview'),
+                         {('response-%s.md' % orphan, 'no findings file or partial review for this preview'),
                           ('response-x.md', 'name does not follow the pattern')})
         self.assertIn('no response yet', job_where.render_text(self.where()))
+
+    def test_partial_reviews_are_listed_apart_and_paired_with_the_response_of_their_preview(self):
+        first, _, _ = self.preview()
+        second, _, _ = self.preview()
+        old, new = first['body']['id'], second['body']['id']
+        for name in ('partial-%s.md' % old, 'partial-%s-2.md' % old, 'partial-%s.md' % new, 'partial-%s-1.md' % new,
+                     'response-%s.md' % old):
+            (self.review / name).write_text('text\n')
+        findings = self.mission()['findings']
+        self.assertEqual(findings['files'], [])
+        self.assertEqual({item['name']: (item['status'], item['response']) for item in findings['partials']},
+                         {'partial-%s.md' % old: ('partial, not a round; for an older preview, not current', 'response-%s.md' % old),
+                          'partial-%s-2.md' % old: ('partial, not a round; for an older preview, not current', 'response-%s.md' % old),
+                          'partial-%s.md' % new: ('partial, not a round; for the last preview', None),
+                          'partial-%s-1.md' % new: ('name does not follow the pattern', None)})
+        self.assertEqual(findings['responses'], [])  # the response of a preview with only a partial review is paired
+        # a partial review is answered only by a block of its own, so one saved after the response is not hidden
+        (self.review / ('response-%s.md' % old)).write_text('Response to partial-%s.md\nF1 fixed as suggested\n' % old)
+        statuses = {item['name']: item.get('response_status') for item in self.mission()['findings']['partials']}
+        self.assertEqual(statuses['partial-%s.md' % old], 'answered')
+        self.assertEqual(statuses['partial-%s-2.md' % old], 'no block for this file in response-%s.md yet' % old)
+        (self.review / ('review-%s.md' % old)).write_text('text\n')  # so is a complete review saved after a partial one
+        files = {item['name']: item['response_status'] for item in self.mission()['findings']['files']}
+        self.assertEqual(files, {'review-%s.md' % old: 'no block for this file in response-%s.md yet' % old})
+        self.assertIn('partial review partial-%s.md: partial, not a round; for the last preview; no response yet' % new,
+                      job_where.render_text(self.where()))
 
     def test_findings_are_never_called_current_when_the_last_preview_is_unknown(self):
         self.preview(record=False)

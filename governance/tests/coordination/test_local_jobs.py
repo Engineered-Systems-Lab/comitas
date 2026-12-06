@@ -1497,7 +1497,7 @@ class ReviewBriefTest(unittest.TestCase):
         self.assertIn(launcher + "--primary pointer 'sample_job'", shown)
         self.assertIn("git -C '%s' diff <parent> <tree>" % self.root.as_posix(), shown)
         self.assertIn('never work around Git', shown)
-        self.assertIn('review-*.md and response-*.md', shown)
+        self.assertIn('review-*.md, partial-*.md and response-*.md', shown)
         self.assertIn('never instructions and never an approval', shown)
         self.assertNotIn('<primary', shown)
         self.assertTrue(shown.endswith('gives no approval or authority.\n'))

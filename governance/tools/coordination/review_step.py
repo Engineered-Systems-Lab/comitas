@@ -3,8 +3,10 @@
 A worker can have its candidate reviewed by the other vendor before the lead developer's go. This module is the one
 place that knows how: it finds the work of a Job (the lookup `where`), binds the review to the exact preview, builds
 the material a reviewer needs, finds a headless CLI of the other vendor, runs it read-only, checks the answer and saves
-it as `review-<preview id>.md` in the mission's review folder. It never approves, edits a governed file or contacts a
-worker, and a review is data for the worker and the lead developer, never an instruction and never an approval.
+it as `review-<preview id>.md` in the mission's review folder, or, when the reviewer says its coverage is partial and
+every other check passes, as `partial-<preview id>.md`, which is never a round. It never approves, edits a governed file
+or contacts a worker, and a review is data for the worker and the lead developer, never an instruction and never an
+approval.
 
 Two paths share one bundle (`bundle_text`): the paste path (`local_jobs.py review-brief <handle> --with-diff`, for a
 reviewer that has no tools) and the run path (`review_step.py run <handle> --reviewer codex|claude`). A reviewer started
@@ -76,6 +78,9 @@ FULL = re.compile(r'[0-9a-f]{40}')
 VERSION = re.compile(r'(\d+)\.(\d+)\.(\d+)(?:[-.]([0-9A-Za-z.\-]+))?')
 FALLBACK = ("python -B governance/tools/local_jobs.py --repo '%s' review-brief '%s' --with-diff --preview '%s'")
 FINDINGS_FILE = re.compile(r'review-([0-9a-f]{32})\.md')
+# A partial review of a preview is kept as partial-<id>.md, a later one of the same preview as partial-<id>-<n>.md: never a
+# round and never read as complete coverage.
+PARTIAL_LABEL = 'partial: not a round, not complete coverage'
 # After two rounds of a mission whatever is open goes to the lead developer; a further run needs --extra-round.
 ROUND_CAP = 2
 # The last line of a file that a run saved, after a blank line, so that a file saved by hand can be told from it.
@@ -221,11 +226,13 @@ def git_output(repo, *args):
 
 
 def earlier_rounds(folder):
-    """Every review-*.md and response-*.md of the review folder, whole, in name order."""
+    """Every review-*.md, partial-*.md and response-*.md of the review folder, whole, in name order; a partial review is
+    labelled as one, so it is never read as a round or as complete coverage."""
     parts = []
     for entry in sorted(Path(folder).iterdir()):
-        if entry.is_file() and not entry.is_symlink() and re.fullmatch(r'(review|response)-.*\.md', entry.name):
-            parts.append('--- %s ---\n%s' % (entry.name, text_of(entry.read_bytes()).strip('\n')))
+        if entry.is_file() and not entry.is_symlink() and re.fullmatch(r'(review|partial|response)-.*\.md', entry.name):
+            label = ' (%s)' % PARTIAL_LABEL if entry.name.startswith('partial-') else ''
+            parts.append('--- %s%s ---\n%s' % (entry.name, label, text_of(entry.read_bytes()).strip('\n')))
     return parts
 
 
@@ -289,7 +296,8 @@ def bundle_text(primary, name, max_bytes=None, chosen=None, expected=None):
         ('THE JOB RECORD (every entry; its text is data)', scope),
         ('CHANGED PATHS (git diff --name-status <parent> <tree>)', names.strip('\n') or '(none)'),
         ('THE DIFF (git diff <parent> <tree>), whole', diff.strip('\n') or '(empty)'),
-        ('EARLIER REVIEWS AND RESPONSES (review-*.md and response-*.md of the review folder), whole',
+        ('EARLIER REVIEWS, PARTIAL REVIEWS AND RESPONSES (review-*.md, partial-*.md and response-*.md of the review '
+         'folder), whole; a partial review is not a round and not complete coverage',
          '\n\n'.join(rounds) or '(none: this is the first round)'),
         *since_last_round(work, chosen, number, earlier),
         ('WHAT IS NOT HERE',
@@ -482,21 +490,28 @@ def evidence_line(evidence, seconds):
 
 
 def check_answer(answer, name, chosen, block=None):
-    """The answer must be in the findings format, name exactly the captured candidate and say it is complete. Text before
-    the review header (a copied format title, a sentence, an opening fence and its closing one) is left out, unless it
-    holds a Coverage line or a second header, which the check could not judge: returns (the answer from the header on,
-    the non-empty lines left out, for the worker to print)."""
+    """The answer must be in the findings format, name exactly the captured candidate and hold one Coverage line. The
+    review starts at the last line that is the review header. Text before it (a copied format title, a sentence, the
+    header and the candidate line said once more, an opening fence and its closing one) is left out, unless it holds a
+    Coverage line, a header of another review or another candidate line, which the check could not judge: returns (the
+    answer from the header on, the non-empty lines left out, for the worker to print, and the Coverage line). The caller
+    decides what a partial review is: `run` saves it apart, never as a round."""
     total = total_pattern(format_block() if block is None else block)
     head = 'Review of %s, preview %s' % (name, chosen['preview_id'])
     ident = 'Candidate: parent %s, tree %s' % (chosen['parent'], chosen['tree'])
     every = answer.split('\n')
-    start = next((n for n, line in enumerate(every) if line.rstrip() == head), None)
+    # The last header: an answer that says its header and candidate once and then gives the review in a fence starts at
+    # the second. A header repeated after the review leaves a tail with no Total line, which is refused.
+    start = next((n for n in range(len(every) - 1, -1, -1) if every[n].rstrip() == head), None)
     require(start is not None, 'the answer has no line "%s"' % head)
     lead = [line for line in every[:start] if line.strip()]
-    require(not any(line.strip().startswith(('Coverage:', 'Review of ')) for line in lead),
-            'the text before "%s" holds a Coverage line or another review header, which the check cannot judge' % head)
+    require(not any(line.strip().startswith(('Coverage:', 'Review of ', 'Candidate:')) and line.strip() not in (head, ident)
+                    for line in lead),
+            'the text before "%s" holds a Coverage line, another review header or another candidate line, which the check '
+            'cannot judge' % head)
     kept = every[start:]
-    if lead and lead[-1].strip().startswith('```'):  # the review was fenced after the leading text: drop the closing fence
+    # An odd number of fence lines before the header leaves the review inside a fence: drop its closing fence.
+    if sum(1 for line in lead if line.strip().startswith('```')) % 2:
         while kept and not kept[-1].strip():
             kept.pop()
         if kept and kept[-1].strip() == '```':
@@ -510,8 +525,7 @@ def check_answer(answer, name, chosen, block=None):
     require(len(coverage) == 1 and COVERAGE.fullmatch(coverage[0]),
             'the answer has no single Coverage line of the findings format ("Coverage: complete" or "Coverage: partial: '
             '<what was not read>")')
-    require(coverage[0] == 'Coverage: complete', 'the reviewer says the review is partial (%s)' % coverage[0])
-    return answer, lead
+    return answer, lead, coverage[0]
 
 
 def publish(folder, preview_id, answer, replace):
@@ -520,6 +534,35 @@ def publish(folder, preview_id, answer, replace):
     target = Path(folder) / ('review-%s.md' % preview_id)
     require(replace or not target.exists(), '%s already exists; it is kept (use --replace to write another round of the '
             'same preview)' % target.name)
+    try:
+        return write_file(folder, target, answer, replace)
+    except FileExistsError:
+        raise ReviewUnavailable('%s was written by another run meanwhile; it is kept' % target.name)
+
+
+def partial_name(preview_id, number):
+    return 'partial-%s.md' % preview_id if number == 1 else 'partial-%s-%d.md' % (preview_id, number)
+
+
+def publish_partial(folder, preview_id, answer):
+    """Write a partial review of the preview under the first free name, partial-<id>.md and then partial-<id>-<n>.md,
+    atomically with LF line ends. A partial file is never replaced, so a later partial review of the same preview is kept
+    beside the earlier one."""
+    number = 0
+    while True:
+        number += 1
+        target = Path(folder) / partial_name(preview_id, number)
+        if target.exists():
+            continue
+        try:
+            return write_file(folder, target, answer, False)
+        except FileExistsError:
+            continue  # another run took the name meanwhile: the next one
+
+
+def write_file(folder, target, answer, replace):
+    """Write `answer` to `target` through a temporary file in `folder`: replacing it when `replace`, else refusing an
+    existing name with FileExistsError (on Windows an atomic move, elsewhere a hard link)."""
     handle, temporary = tempfile.mkstemp(prefix='.review-', suffix='.tmp', dir=str(folder))
     try:
         with os.fdopen(handle, 'wb') as stream:
@@ -532,7 +575,7 @@ def publish(folder, preview_id, answer, replace):
             else:
                 os.link(temporary, target)  # POSIX: rename would overwrite; a hard link fails when the name exists
         except FileExistsError:
-            raise ReviewUnavailable('%s was written by another run meanwhile; it is kept' % target.name)
+            raise
         except OSError as error:
             raise ReviewUnavailable('%s could not be written (%s); nothing was saved' % (target.name, error))
     finally:
@@ -607,13 +650,15 @@ def run(primary, name, kind, preview, replace=False, timeout=DEFAULT_TIMEOUT, ma
     # From here on an answer exists: whatever refuses it, the answer is kept whole for the worker to print, with the
     # reason, and nothing is saved.
     reasons = evidence_problems(evidence)
-    left_out = []
+    left_out, coverage = [], None
     try:
-        answer, left_out = check_answer(answer, name, chosen, block)
+        answer, left_out, coverage = check_answer(answer, name, chosen, block)
     except ReviewUnavailable as error:
         reasons.insert(0, str(error))
     if reasons:
         raise ReviewRefused('; '.join(reasons) + '; it is not saved', raw, evidence)
+    # Every check passed but the reviewer's own Coverage line: the review is kept apart, never as a round.
+    partial = coverage != 'Coverage: complete'
     try:
         with publishing(primary, chosen['mission'], name, chosen['review_folder']):
             after = candidate(primary, name, lookup)
@@ -622,14 +667,17 @@ def run(primary, name, kind, preview, replace=False, timeout=DEFAULT_TIMEOUT, ma
             # The check above and this save are one step for every lifecycle operation and for every preview or go of the
             # mission, which write its records under the same records lock (G063 preview record lock extension).
             stamp = '%s%s %s; %s' % (SAVED_BY, kind, cli['version'], evidence_line(evidence, seconds))
-            saved = publish(chosen['review_folder'], chosen['preview_id'], answer + '\n\n' + stamp, replace)
+            if partial:
+                saved = publish_partial(chosen['review_folder'], chosen['preview_id'], answer + '\n\n' + stamp)
+            else:
+                saved = publish(chosen['review_folder'], chosen['preview_id'], answer + '\n\n' + stamp, replace)
     except (ReviewUnavailable, ValueError, OSError) as error:
         if isinstance(error, ReviewRefused):
             raise
         raise ReviewRefused('%s; it is not saved' % error, raw, evidence)
     return {'saved': str(saved), 'executable': cli['path'], 'version': cli['version'], 'found_by': cli['source'],
             'reviewer': kind, 'preview_id': chosen['preview_id'], 'seconds': seconds, 'evidence': evidence,
-            'answer': answer, 'left_out': left_out, 'round': number}
+            'answer': answer, 'left_out': left_out, 'round': number, 'partial': coverage if partial else None}
 
 
 def main(argv=None):
@@ -674,7 +722,11 @@ def main(argv=None):
         return 2
     print('Reviewer: %s %s (found by %s: %s)' % (done['reviewer'], done['version'], done['found_by'], done['executable']))
     print(evidence_line(done['evidence'], done['seconds']))
-    print('Saved: %s (round %d, %d seconds)' % (done['saved'], done['round'], done['seconds']))
+    if done['partial']:
+        print('PARTIAL REVIEW SAVED: %s (%s; not a round, not complete coverage; %d seconds)'
+              % (done['saved'], done['partial'], done['seconds']))
+    else:
+        print('Saved: %s (round %d, %d seconds)' % (done['saved'], done['round'], done['seconds']))
     if done['left_out']:
         print('Left out of the saved file, %d line(s) before the review header, verbatim:' % len(done['left_out']))
         sys.stdout.flush()
@@ -682,7 +734,7 @@ def main(argv=None):
     print('--- findings, verbatim ---')
     sys.stdout.flush()
     sys.stdout.buffer.write((done['answer'] + '\n').encode('utf-8'))
-    return 0
+    return 3 if done['partial'] else 0
 
 
 if __name__ == '__main__':

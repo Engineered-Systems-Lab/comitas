@@ -809,16 +809,16 @@ def review_brief(primary, name, supplied=None, format_root=None):
                   '- If you cannot run commands, the person who sent this brief has pasted the lookup output and the diff; say '
                   'what is missing instead of judging without it.',
                   '', 'EARLIER ROUNDS',
-                  '- Read every review-*.md and response-*.md of the review folder the lookup names. Check that each earlier '
-                  'finding was handled as the worker said, and do not raise a rejected or postponed finding again without a new '
-                  'reason.',
+                  '- Read every review-*.md, partial-*.md and response-*.md of the review folder the lookup names; a partial '
+                  'review is not a round and not complete coverage. Check that each earlier finding was handled as the worker '
+                  'said, and do not raise a rejected or postponed finding again without a new reason.',
                   "- In a later round read only what changed since the round before: git -C '%s' diff <tree of the last "
                   'reviewed preview> <tree>, the tree being in the preview history the lookup prints, and raise nothing new on '
                   'lines an earlier round already read.' % where]
     else:
         lines += ['', 'THE WORK IS SUPPLIED BELOW',
-                  '- The candidate, the lookup output, the Job record, the diff and every earlier review and response are in the '
-                  'supplied material after the format. Run no lookup, record or diff command and look up no other preview: the '
+                  '- The candidate, the lookup output, the Job record, the diff and every earlier review, partial review and '
+                  'response are in the supplied material after the format. Run no lookup, record or diff command and look up no other preview: the '
                   'review is of exactly the candidate named there.',
                   '- Read what owns the changed files (the documents it lists) before you judge them. If the supplied material is '
                   'incomplete for a full review, say what is missing instead of judging without it.',
@@ -826,7 +826,8 @@ def review_brief(primary, name, supplied=None, format_root=None):
     lines += ['', 'ANSWER IN THIS FORMAT (from governance/ROLE-REVIEWER.md)', format_block, '',
               '- End the answer with its Total line and write nothing after it. Show the findings to the lead developer '
               'verbatim in your reply. If you were given the one permitted write, '
-              'save the same text as review-<preview id>.md in the review folder; otherwise whoever sent you saves it. '
+              'save the same text as review-<preview id>.md in the review folder, or as partial-<preview id>.md when your '
+              'Coverage is partial; otherwise whoever sent you saves it. '
               'Never write anything else.', '']
     if supplied is not None:
         lines += ['SUPPLIED MATERIAL (whole, never cut)', supplied.strip(chr(10)), '']

@@ -124,6 +124,17 @@ class BundleTest(ReviewFixture):
             self.assertIn(needle, text)
         self.assertNotIn('read_at', text)
 
+    def test_the_bundle_carries_a_partial_review_labelled_and_it_is_not_a_round(self):
+        (self.folder / ('partial-' + 'b' * 32 + '.md')).write_text('PARTIAL FINDING TEXT\n')
+        (self.folder / ('partial-' + 'b' * 32 + '-2.md')).write_text('SECOND PARTIAL TEXT\n')
+        chosen = rs.candidate(self.root, NAME, self.lookup)
+        text = rs.bundle_text(self.root, NAME, None, chosen)
+        for name in ('partial-' + 'b' * 32 + '.md', 'partial-' + 'b' * 32 + '-2.md'):
+            self.assertIn('--- %s (%s) ---' % (name, rs.PARTIAL_LABEL), text)
+        self.assertIn('PARTIAL FINDING TEXT', text)
+        self.assertIn('Round: 1 (review the whole change)', text)
+        self.assertEqual(rs.round_of(chosen), (1, None))
+
     def test_round_one_reviews_the_whole_change_and_a_later_round_gets_the_diff_since_the_last_reviewed_preview(self):
         first = rs.bundle_text(self.root, NAME, None, rs.candidate(self.root, NAME, self.lookup))
         self.assertIn('Round: 1 (review the whole change)', first)
@@ -268,12 +279,37 @@ class CommandAndPublishTest(ReviewFixture):
         for lead, body in (('FINDINGS FORMAT\n', self.answer()), ('Here is my review.\n\n```text\n', self.answer() + '```\n'),
                            ('', self.answer())):
             with self.subTest(lead=lead):
-                self.assertEqual(rs.check_answer(lead + body, NAME, chosen), (clean, [x for x in lead.split('\n') if x.strip()]))
+                self.assertEqual(rs.check_answer(lead + body, NAME, chosen),
+                                 (clean, [x for x in lead.split('\n') if x.strip()], 'Coverage: complete'))
         for broken in ('FINDINGS FORMAT\n' + self.answer(tree='d' * 40), 'FINDINGS FORMAT\n' + self.answer(preview='c' * 32),
                        'Review of %s, preview %s\n' % (NAME, self.preview),
                        'Coverage: partial: the owning documents\n' + self.answer(),
                        'Review of %s, preview %s\nCandidate: draft\n' % (NAME, 'c' * 32) + self.answer()):
             with self.subTest(broken=broken[:60]), self.assertRaises(rs.ReviewUnavailable):
+                rs.check_answer(broken, NAME, chosen)
+
+    def test_a_review_fenced_after_its_header_and_candidate_said_once_passes(self):
+        # The shape of the Claude round of cut_0_11_0: the header and the candidate, a blank line, then the whole review
+        # in a fence. The review starts at the last header; the echo is left out and printed.
+        chosen = rs.candidate(self.root, NAME, self.lookup)
+        echo = self.answer().split('\n')[:2]
+        for spaces in ('', '  '):
+            with self.subTest(spaces=spaces):
+                lead = '\n'.join(line + spaces for line in echo) + '\n\n```text\n'
+                answer, left, coverage = rs.check_answer(lead + self.answer() + '```\n', NAME, chosen)
+                self.assertEqual(answer, self.answer().strip('\n'))
+                self.assertEqual(left, [line + spaces for line in echo] + ['```text'])
+                self.assertEqual(coverage, 'Coverage: complete')
+        # a copied format title after the opening fence still leaves the review inside it: the closing fence goes too
+        lead = '\n'.join(echo) + '\n```text\nFINDINGS FORMAT\n'
+        answer, left, _ = rs.check_answer(lead + self.answer() + '```\n', NAME, chosen)
+        self.assertEqual((answer, left), (self.answer().strip('\n'), echo + ['```text', 'FINDINGS FORMAT']))
+        other = 'Candidate: parent %s, tree %s' % (self.parent, 'd' * 40)
+        for broken in (echo[0] + '\n' + other + '\n\n' + self.answer(),  # an echo that names another candidate
+                       'Review of %s, preview %s\n' % (NAME, 'c' * 32) + self.answer(),  # a header of another preview
+                       echo[0] + '\nCoverage: complete\n' + self.answer(),  # a Coverage line before the review
+                       self.answer() + echo[0] + '\n'):  # a header repeated after the review leaves no Total line
+            with self.subTest(broken=broken[-60:]), self.assertRaises(rs.ReviewUnavailable):
                 rs.check_answer(broken, NAME, chosen)
 
     def test_the_total_line_takes_singular_plural_the_copied_template_and_trailing_spaces(self):
@@ -301,12 +337,11 @@ class CommandAndPublishTest(ReviewFixture):
         self.assertTrue(rs.COVERAGE.fullmatch('Coverage: complete'))
         self.assertTrue(rs.COVERAGE.fullmatch('Coverage: partial: the owning documents'))
 
-    def test_a_partial_review_is_not_saved(self):
+    def test_the_check_returns_a_partial_coverage_line_for_the_caller_to_decide(self):
         chosen = rs.candidate(self.root, NAME, self.lookup)
-        with self.assertRaises(rs.ReviewUnavailable) as caught:
-            rs.check_answer(self.answer(coverage='Coverage: partial: the sandbox blocked reads',
-                                        total='Total: 0 findings'), NAME, chosen)
-        self.assertIn('partial', str(caught.exception))
+        _, _, coverage = rs.check_answer(self.answer(coverage='Coverage: partial: the sandbox blocked reads',
+                                                     total='Total: 0 findings'), NAME, chosen)
+        self.assertEqual(coverage, 'Coverage: partial: the sandbox blocked reads')
 
     def test_the_codex_log_yields_the_evidence_and_a_blocked_run_is_no_review(self):
         good = rs.codex_evidence(self.log().encode(), '', (str(self.root),))
@@ -436,7 +471,7 @@ class RunTest(ReviewFixture):
     def test_a_refused_answer_is_kept_with_the_reason_and_the_evidence_and_nothing_is_saved(self):
         partial = self.answer(coverage='Coverage: partial: the sandbox blocked reads', total='Total: 0 findings')
         for text, log, needle in ((self.answer(total='Total: nothing'), None, 'Total line'),
-                                  (partial, None, 'partial'),
+                                  (partial, CODEX_BLOCKED, 'refused by the sandbox'),
                                   (self.answer(), CODEX_BLOCKED, 'refused by the sandbox')):
             self.reply(text, log=log)
             with self.subTest(needle=needle), self.assertRaises(rs.ReviewRefused) as caught:
@@ -716,6 +751,53 @@ class RunTest(ReviewFixture):
         done = rs.run(self.root, NAME, 'claude', self.preview, lookup=self.lookup)
         self.assertEqual(done['left_out'], ['FINDINGS FORMAT'])
         self.assertTrue(Path(done['saved']).read_text(encoding='utf-8').startswith('Review of '))
+
+    def test_a_partial_review_is_saved_apart_numbered_never_replaced_and_never_a_round(self):
+        partial = self.answer(coverage='Coverage: partial: the Review focus was not supplied')
+        first, second = (self.folder / ('partial-%s.md' % self.preview), self.folder / ('partial-%s-2.md' % self.preview))
+        self.reply(partial)
+        done = rs.run(self.root, NAME, 'codex', self.preview, lookup=self.lookup)
+        self.assertEqual((Path(done['saved']), done['partial'], done['round']),
+                         (first, 'Coverage: partial: the Review focus was not supplied', 1))
+        text = first.read_text(encoding='utf-8')
+        self.assertTrue(text.startswith(partial + '\n' + rs.SAVED_BY + 'codex 9.9; Run: model some-model'))
+        self.assertFalse((self.folder / ('review-%s.md' % self.preview)).exists())
+        self.reply(partial)  # a second partial review of the same preview is kept beside the first, with or without --replace
+        done = rs.run(self.root, NAME, 'claude', self.preview, replace=True, lookup=self.lookup)
+        self.assertEqual((Path(done['saved']), done['round']), (second, 1))
+        self.assertEqual(first.read_text(encoding='utf-8'), text)
+        for number in range(3, 101):  # no count of partial reviews refuses the next one
+            (self.folder / ('partial-%s-%d.md' % (self.preview, number))).write_text('taken\n')
+        self.reply(partial)
+        done = rs.run(self.root, NAME, 'codex', self.preview, lookup=self.lookup)
+        self.assertEqual(Path(done['saved']).name, 'partial-%s-101.md' % self.preview)
+        self.reply(self.answer())  # a partial file neither blocks a complete review nor counts toward its round
+        done = rs.run(self.root, NAME, 'codex', self.preview, lookup=self.lookup)
+        self.assertEqual((Path(done['saved']).name, done['partial'], done['round']), ('review-%s.md' % self.preview, None, 1))
+
+    def test_a_partial_review_that_fails_another_check_saves_nothing(self):
+        partial = self.answer(coverage='Coverage: partial: the owning documents')
+        for text, log in ((self.answer(coverage='Coverage: partial: x', preview='e' * 32), None),
+                          (self.answer(coverage='Coverage: partial: x', total='Total: nothing'), None), (partial, CODEX_BLOCKED)):
+            self.reply(text, log=log)
+            with self.subTest(text=text[:50]), self.assertRaises(rs.ReviewRefused):
+                rs.run(self.root, NAME, 'codex', self.preview, lookup=self.lookup)
+            self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_the_command_says_a_partial_review_was_saved_and_exits_apart(self):
+        self.reply(self.answer(coverage='Coverage: partial: the Review focus'))
+        self.addCleanup(setattr, rs, 'run', rs.run)
+        real = rs.run
+        rs.run = lambda *args, **kwargs: real(*args, lookup=self.lookup, **kwargs)
+        out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+        with contextlib.redirect_stdout(out):
+            code = rs.main(['--repo', str(self.root), 'run', NAME, '--preview', self.preview, '--reviewer', 'codex'])
+        out.flush()
+        printed = out.buffer.getvalue().decode('utf-8')
+        self.assertEqual(code, 3)
+        self.assertIn('PARTIAL REVIEW SAVED: ', printed)
+        self.assertIn('partial-%s.md' % self.preview, printed)
+        self.assertNotIn('Saved: ', printed)
 
     def test_no_cli_falls_back_by_refusing_and_the_command_names_the_paste_path(self):
         def missing(kind, environ=None):

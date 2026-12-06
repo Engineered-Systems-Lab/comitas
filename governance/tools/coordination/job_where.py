@@ -16,6 +16,7 @@ response file for its id exist in the review folder.
 
 Findings files of a review are plain files in the mission's review folder named `review-<preview id>.md`, one per
 reviewed preview; the lookup lists them and marks the one for the last preview, never showing an older one as current.
+A partial review (`partial-<preview id>.md`, then `partial-<preview id>-<n>.md`) is listed apart and is never a round.
 """
 from datetime import datetime, timezone
 import hashlib
@@ -37,6 +38,8 @@ FINDINGS_PATTERN = 'review-<preview id>.md'
 FINDINGS_NAME = re.compile(r'review-([0-9a-f]{32})\.md')
 RESPONSE_PATTERN = 'response-<preview id>.md'
 RESPONSE_NAME = re.compile(r'response-([0-9a-f]{32})\.md')
+PARTIAL_PATTERN = 'partial-<preview id>.md or partial-<preview id>-<n>.md'
+PARTIAL_NAME = re.compile(r'partial-([0-9a-f]{32})(?:-(?:[2-9]|[1-9][0-9]+))?\.md')
 PREVIEW_ID = re.compile(r'[0-9a-f]{32}')
 LIFECYCLE_NOTE = ('a worktree lifecycle operation (create, reconcile, integrate or remove) holds the lifecycle lock: '
                   'the facts below may be stale or torn until it finishes')
@@ -353,9 +356,25 @@ def file_problem(entry):
         return 'cannot be read: %s' % error
 
 
+def block_status(response, name):
+    """Whether the response holds a block for the file `name` of a preview with a partial review: such a preview's
+    response answers each of its files in a block of its own, so a file saved after the response was written is not
+    answered by it."""
+    try:
+        text = response.read_text(encoding='utf-8')
+    except (OSError, UnicodeError) as error:
+        return 'unknown: the response %s cannot be read (%s)' % (response.name, error)
+    head = 'Response to ' + name
+    if any(line.strip() == head or line.strip().startswith(head + ' ') for line in text.splitlines()):
+        return 'answered'
+    return 'no block for this file in %s yet' % response.name
+
+
 def findings_section(folder, last):
-    """The findings files of the review folder, each with the preview id its name carries."""
-    result = {'pattern': FINDINGS_PATTERN, 'response_pattern': RESPONSE_PATTERN, 'files': [], 'responses': []}
+    """The findings files and the partial reviews of the review folder, each with the preview id its name carries. A
+    partial review is never a round; a response is paired with a preview that has either."""
+    result = {'pattern': FINDINGS_PATTERN, 'response_pattern': RESPONSE_PATTERN, 'partial_pattern': PARTIAL_PATTERN,
+              'files': [], 'partials': [], 'responses': []}
     if not present(folder, folder=True):
         return result
     responses, unreadable_responses, unreadable_findings = {}, {}, set()
@@ -372,6 +391,8 @@ def findings_section(folder, last):
             else:
                 result['responses'].append({'name': entry.name, 'preview_id': None, 'status': 'name does not follow the pattern'})
     paired = set()
+    # A preview with a partial review has more than one file to answer: each is answered only by a block of its own.
+    with_partials = {found.group(1) for found in (PARTIAL_NAME.fullmatch(entry.name) for entry in folder.iterdir()) if found}
     for entry in sorted(folder.iterdir()):
         if not (entry.name.startswith('review-') and entry.suffix == '.md'):
             continue
@@ -394,17 +415,40 @@ def findings_section(folder, last):
             status = 'for the last preview' if pid == last else 'for an older preview, not current'
         paired.add(pid)
         if pid in responses:
-            response_status = 'answered'
+            response_status = block_status(folder / responses[pid], entry.name) if pid in with_partials else 'answered'
         elif pid in unreadable_responses:
             response_status = 'unknown: the response %s cannot be read' % unreadable_responses[pid]
         else:
             response_status = 'no response yet'
         result['files'].append({'name': entry.name, 'preview_id': pid, 'status': status, 'response': responses.get(pid),
                                 'response_status': response_status})
+    for entry in sorted(folder.iterdir()):
+        if not (entry.name.startswith('partial-') and entry.suffix == '.md'):
+            continue
+        found = PARTIAL_NAME.fullmatch(entry.name)
+        kind = file_problem(entry)
+        if kind or not found:
+            result['partials'].append({'name': entry.name, 'preview_id': found.group(1) if found else None,
+                                       'status': kind or 'name does not follow the pattern', 'response': None})
+            continue
+        pid = found.group(1)
+        if last is None:
+            status = 'partial, not a round; last preview unknown'
+        else:
+            status = 'partial, not a round; ' + ('for the last preview' if pid == last else 'for an older preview, not current')
+        paired.add(pid)
+        if pid in responses:
+            response_status = block_status(folder / responses[pid], entry.name)
+        elif pid in unreadable_responses:
+            response_status = 'unknown: the response %s cannot be read' % unreadable_responses[pid]
+        else:
+            response_status = 'no response yet'
+        result['partials'].append({'name': entry.name, 'preview_id': pid, 'status': status, 'response': responses.get(pid),
+                                   'response_status': response_status})
     for pid, name in responses.items():
         if pid not in paired:
             status = ('the findings file for this preview cannot be read' if pid in unreadable_findings
-                      else 'no findings file for this preview')
+                      else 'no findings file or partial review for this preview')
             result['responses'].append({'name': name, 'preview_id': pid, 'status': status})
     return result
 
@@ -604,6 +648,9 @@ def render_text(result):
             lines.append('  preview history: ' + history['reason'])
         for entry in item['findings'].get('files', []):
             lines.append('  findings %s: %s; %s' % (entry['name'], entry['status'], entry.get('response_status') or 'no response pairing'))
+        for entry in item['findings'].get('partials', []):
+            lines.append('  partial review %s: %s; %s' % (entry['name'], entry['status'],
+                                                         entry.get('response_status') or 'no response pairing'))
         for entry in item['findings'].get('responses', []):
             lines.append('  response %s: %s' % (entry['name'], entry['status']))
         transaction = item['transaction']
